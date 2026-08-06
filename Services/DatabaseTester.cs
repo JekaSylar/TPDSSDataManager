@@ -33,7 +33,7 @@ namespace TPDSSDataManager.Services
                         string pkName = "Ідентифікатор";
                         List<string> normalFields = new List<string>();
 
-                        // 1. Отримуємо список полів ОДИН раз
+                        // 1. Отримуємо список полів ОДИН раз (на основі фінальної бази)
                         try
                         {
                             Recordset rsDef = dbMerged.OpenRecordset($"SELECT * FROM [{tableName}] WHERE 1=0");
@@ -53,12 +53,12 @@ namespace TPDSSDataManager.Services
 
                         HashSet<string> mergedRowsContent = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-                        // 2. Читаємо фінальну базу (ОПТИМІЗОВАНО)
+                        // 2. Читаємо фінальну базу
                         try
                         {
                             Recordset rsMerged = dbMerged.OpenRecordset($"SELECT * FROM [{tableName}]");
 
-                            // Кешуємо об'єкти полів, щоб не шукати їх по імені кожен рядок
+                            // Тут поле точно є, тому List<Field>
                             List<Field> cachedFields = new List<Field>();
                             foreach (var fldName in normalFields)
                             {
@@ -68,7 +68,8 @@ namespace TPDSSDataManager.Services
 
                             while (!rsMerged.EOF)
                             {
-                                mergedRowsContent.Add(BuildFastKey(cachedFields));
+                                // Конвертуємо Field в Field? неявно через перевантаження BuildFastKey
+                                mergedRowsContent.Add(BuildFastKey(cachedFields.ConvertAll(f => (Field?)f)));
                                 rsMerged.MoveNext();
                             }
                             rsMerged.Close();
@@ -83,7 +84,7 @@ namespace TPDSSDataManager.Services
                         int totalSourceRows = 0;
                         List<string> missingDetails = new List<string>();
 
-                        // 3. Читаємо файли співробітників (ОПТИМІЗОВАНО)
+                        // 3. Читаємо файли співробітників
                         for (int i = 0; i < sourceFiles.Count; i++)
                         {
                             string srcFile = sourceFiles[i];
@@ -96,20 +97,39 @@ namespace TPDSSDataManager.Services
                                 dbSrc = engine.OpenDatabase(srcFile);
                                 rsSrc = dbSrc.OpenRecordset($"SELECT * FROM [{tableName}]");
 
-                                // Кешуємо об'єкти полів для поточного файлу
-                                List<Field> cachedSrcFields = new List<Field>();
+                                // ВИПРАВЛЕННЯ: Спочатку збираємо імена полів, які РЕАЛЬНО Є в цьому файлі
+                                HashSet<string> srcFieldNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                                for (int f = 0; f < rsSrc.Fields.Count; f++)
+                                {
+                                    srcFieldNames.Add(rsSrc.Fields[f].Name);
+                                }
+
+                                // Кешуємо об'єкти полів для поточного файлу. 
+                                // Якщо поля немає, будемо класти null.
+                                List<Field?> cachedSrcFields = new List<Field?>();
                                 Field? pkField = null;
                                 Field? sspField = null;
 
                                 foreach (var fldName in normalFields)
                                 {
-                                    if (fldName.Equals(pkName, StringComparison.OrdinalIgnoreCase))
-                                        pkField = rsSrc.Fields[fldName];
-                                    else
-                                        cachedSrcFields.Add(rsSrc.Fields[fldName]);
+                                    bool fieldExists = srcFieldNames.Contains(fldName);
 
-                                    if (fldName.Equals("Назва ССП", StringComparison.OrdinalIgnoreCase))
+                                    if (fldName.Equals(pkName, StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        if (fieldExists) pkField = rsSrc.Fields[fldName];
+                                    }
+                                    else
+                                    {
+                                        if (fieldExists)
+                                            cachedSrcFields.Add(rsSrc.Fields[fldName]);
+                                        else
+                                            cachedSrcFields.Add(null); // Поля немає у файлі, заповнимо пустотою
+                                    }
+
+                                    if (fldName.Equals("Назва ССП", StringComparison.OrdinalIgnoreCase) && fieldExists)
+                                    {
                                         sspField = rsSrc.Fields[fldName];
+                                    }
                                 }
 
                                 while (!rsSrc.EOF)
@@ -163,13 +183,14 @@ namespace TPDSSDataManager.Services
             });
         }
 
-        // Швидкий метод збірки рядка без пошуку колонок по назві
-        private static string BuildFastKey(List<Field> cachedFields)
+        // ВИПРАВЛЕННЯ: List<Field?> щоб приймати null, якщо поля не існує у файлі
+        private static string BuildFastKey(List<Field?> cachedFields)
         {
             StringBuilder sb = new StringBuilder();
             foreach (var fld in cachedFields)
             {
-                sb.Append(fld.Value?.ToString()?.Trim() ?? "").Append("§");
+                // Якщо fld == null (поля немає в базі), поверне "", що збігається з логікою Access
+                sb.Append(fld?.Value?.ToString()?.Trim() ?? "").Append("§");
             }
             return sb.ToString();
         }

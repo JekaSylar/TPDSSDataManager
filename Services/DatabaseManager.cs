@@ -114,7 +114,7 @@ namespace TPDSSDataManager.Services
             {
                 try
                 {
-                    // ВИПРАВЛЕНО: Додано видалення пустих рядків (IS NULL) щоб вони не множилися
+                    // Додано видалення пустих рядків (IS NULL) щоб вони не множилися
                     db.Execute($"DELETE FROM [{tableName}] WHERE [Назва ССП] <> '{cleanSsp}' OR [Назва ССП] IS NULL");
 
                     if (!string.IsNullOrEmpty(spName))
@@ -215,14 +215,31 @@ namespace TPDSSDataManager.Services
 
                                     try
                                     {
-                                        string fieldsList = string.Join(", ", normalFields.Select(f => $"[{f}]"));
+                                        // Отримуємо фактичні поля зі зв'язаної таблиці (джерела)
+                                        List<string> sourceFields = new List<string>();
+                                        Recordset rsLinkDef = dbDst.OpenRecordset($"SELECT * FROM [{linkedTableName}] WHERE 1=0");
+                                        for (int f = 0; f < rsLinkDef.Fields.Count; f++)
+                                        {
+                                            sourceFields.Add(rsLinkDef.Fields[f].Name);
+                                        }
+                                        rsLinkDef.Close();
 
-                                        // ВИПРАВЛЕНО: Фільтруємо пусті рядки (сміття), щоб вони не потрапили у фінальну базу
-                                        bool hasSspColumn = normalFields.Any(f => f.Equals("Назва ССП", StringComparison.OrdinalIgnoreCase));
-                                        string whereClause = hasSspColumn ? " WHERE [Назва ССП] IS NOT NULL" : "";
+                                        // Знаходимо спільні поля (які є і в шаблоні, і в поточному файлі)
+                                        var commonFields = normalFields.Intersect(sourceFields, StringComparer.OrdinalIgnoreCase).ToList();
 
-                                        string sqlInsert = $"INSERT INTO [{tableName}] ({fieldsList}) SELECT {fieldsList} FROM [{linkedTableName}]{whereClause}";
-                                        dbDst.Execute(sqlInsert, 128);
+                                        if (commonFields.Count > 0)
+                                        {
+                                            string fieldsList = string.Join(", ", commonFields.Select(f => $"[{f}]"));
+
+                                            // Перевіряємо наявність поля "Назва ССП" в ОБОХ таблицях
+                                            bool hasSspDst = normalFields.Any(f => f.Equals("Назва ССП", StringComparison.OrdinalIgnoreCase));
+                                            bool hasSspSrc = sourceFields.Any(f => f.Equals("Назва ССП", StringComparison.OrdinalIgnoreCase));
+
+                                            string whereClause = (hasSspDst && hasSspSrc) ? " WHERE [Назва ССП] IS NOT NULL" : "";
+
+                                            string sqlInsert = $"INSERT INTO [{tableName}] ({fieldsList}) SELECT {fieldsList} FROM [{linkedTableName}]{whereClause}";
+                                            dbDst.Execute(sqlInsert, 128);
+                                        }
                                     }
                                     finally
                                     {
@@ -235,65 +252,84 @@ namespace TPDSSDataManager.Services
                                 {
                                     Database dbSrc = engine.OpenDatabase(sourceFile);
 
-                                    // ВИПРАВЛЕНО: Тут також відсікаємо пусті рядки, щоб не шукати для них MVF галочки
-                                    string srcQuery = normalFields.Any(f => f.Equals("Назва ССП", StringComparison.OrdinalIgnoreCase))
-                                        ? $"SELECT * FROM [{tableName}] WHERE [Назва ССП] IS NOT NULL"
-                                        : $"SELECT * FROM [{tableName}]";
-
-                                    Recordset rsSrc = dbSrc.OpenRecordset(srcQuery);
-
-                                    while (!rsSrc.EOF)
+                                    // Отримуємо структуру таблиці-джерела
+                                    List<string> srcAllFields = new List<string>();
+                                    Recordset rsSrcDef = dbSrc.OpenRecordset($"SELECT * FROM [{tableName}] WHERE 1=0");
+                                    for (int f = 0; f < rsSrcDef.Fields.Count; f++)
                                     {
-                                        object pkValue = rsSrc.Fields[pkName].Value;
-                                        if (pkValue != null)
+                                        srcAllFields.Add(rsSrcDef.Fields[f].Name);
+                                    }
+                                    rsSrcDef.Close();
+
+                                    // Перевіряємо, чи є первинний ключ в джерелі
+                                    if (srcAllFields.Contains(pkName, StringComparer.OrdinalIgnoreCase))
+                                    {
+                                        bool hasSspSrc = srcAllFields.Any(f => f.Equals("Назва ССП", StringComparison.OrdinalIgnoreCase));
+                                        string srcQuery = hasSspSrc
+                                            ? $"SELECT * FROM [{tableName}] WHERE [Назва ССП] IS NOT NULL"
+                                            : $"SELECT * FROM [{tableName}]";
+
+                                        Recordset rsSrc = dbSrc.OpenRecordset(srcQuery);
+
+                                        while (!rsSrc.EOF)
                                         {
-                                            string pkCondition = (pkValue is string) ? $"'{pkValue.ToString().Replace("'", "''")}'" : pkValue.ToString();
-                                            Recordset rsDst = dbDst.OpenRecordset($"SELECT * FROM [{tableName}] WHERE [{pkName}] = {pkCondition}");
-
-                                            if (!rsDst.EOF)
+                                            object pkValue = rsSrc.Fields[pkName].Value;
+                                            if (pkValue != null)
                                             {
-                                                rsDst.Edit();
-                                                foreach (string cField in complexFields)
+                                                string pkCondition = pkValue is string s
+                                                    ? $"'{s.Replace("'", "''")}'"
+                                                    : (pkValue is Guid g ? $"'{g}'" : pkValue.ToString());
+
+                                                Recordset rsDst = dbDst.OpenRecordset($"SELECT * FROM [{tableName}] WHERE [{pkName}] = {pkCondition}");
+
+                                                if (!rsDst.EOF)
                                                 {
-                                                    Recordset2? childSrc = rsSrc.Fields[cField].Value as Recordset2;
-                                                    Recordset2? childDst = rsDst.Fields[cField].Value as Recordset2;
-
-                                                    if (childSrc != null && childDst != null)
+                                                    rsDst.Edit();
+                                                    foreach (string cField in complexFields)
                                                     {
-                                                        if (!childDst.EOF)
-                                                        {
-                                                            childDst.MoveFirst();
-                                                            while (!childDst.EOF)
-                                                            {
-                                                                try { childDst.Delete(); } catch { }
-                                                                childDst.MoveNext();
-                                                            }
-                                                        }
+                                                        if (!srcAllFields.Contains(cField, StringComparer.OrdinalIgnoreCase))
+                                                            continue;
 
-                                                        if (!childSrc.EOF)
+                                                        Recordset2? childSrc = rsSrc.Fields[cField].Value as Recordset2;
+                                                        Recordset2? childDst = rsDst.Fields[cField].Value as Recordset2;
+
+                                                        if (childSrc != null && childDst != null)
                                                         {
-                                                            childSrc.MoveFirst();
-                                                            while (!childSrc.EOF)
+                                                            if (!childDst.EOF)
                                                             {
-                                                                childDst.AddNew();
-                                                                for (int c = 0; c < childSrc.Fields.Count; c++)
+                                                                childDst.MoveFirst();
+                                                                while (!childDst.EOF)
                                                                 {
-                                                                    try { childDst.Fields[c].Value = childSrc.Fields[c].Value; }
-                                                                    catch (Exception fieldEx) { logger.LogError($"Merge MVF Field ({tableName} -> {cField})", fieldEx.Message); }
+                                                                    try { childDst.Delete(); } catch { }
+                                                                    childDst.MoveNext();
                                                                 }
-                                                                childDst.Update();
-                                                                childSrc.MoveNext();
+                                                            }
+
+                                                            if (!childSrc.EOF)
+                                                            {
+                                                                childSrc.MoveFirst();
+                                                                while (!childSrc.EOF)
+                                                                {
+                                                                    childDst.AddNew();
+                                                                    for (int c = 0; c < childSrc.Fields.Count; c++)
+                                                                    {
+                                                                        try { childDst.Fields[c].Value = childSrc.Fields[c].Value; }
+                                                                        catch (Exception fieldEx) { logger.LogError($"Merge MVF Field ({tableName} -> {cField})", fieldEx.Message); }
+                                                                    }
+                                                                    childDst.Update();
+                                                                    childSrc.MoveNext();
+                                                                }
                                                             }
                                                         }
                                                     }
+                                                    rsDst.Update();
                                                 }
-                                                rsDst.Update();
+                                                rsDst.Close();
                                             }
-                                            rsDst.Close();
+                                            rsSrc.MoveNext();
                                         }
-                                        rsSrc.MoveNext();
+                                        rsSrc.Close();
                                     }
-                                    rsSrc.Close();
                                     dbSrc.Close();
                                 }
                             }

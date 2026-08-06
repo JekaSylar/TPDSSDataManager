@@ -29,7 +29,7 @@ namespace TPDSSDataManager
         private readonly DatabaseManager _dbManager;
     
 
-        private readonly string CURRENT_VERSION = "1.5.1";
+        private readonly string CURRENT_VERSION = "1.5.2";
 
         public MainWindow()
         {
