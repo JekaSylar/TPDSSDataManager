@@ -1,0 +1,42 @@
+<DrawingGroup xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">
+  <!-- фон -->
+  <GeometryDrawing>
+    <GeometryDrawing.Brush>
+      <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#3B82F6" Offset="0"/>
+        <GradientStop Color="#1D4ED8" Offset="0.55"/>
+        <GradientStop Color="#1E3A8A" Offset="1"/>
+      </LinearGradientBrush>
+    </GeometryDrawing.Brush>
+    <GeometryDrawing.Geometry>
+      <RectangleGeometry Rect="8,8,240,240" RadiusX="54" RadiusY="54"/>
+    </GeometryDrawing.Geometry>
+  </GeometryDrawing>
+  <!-- ліва половина бази -->
+  <DrawingGroup>
+    <DrawingGroup.ClipGeometry><RectangleGeometry Rect="0,0,124,256"/></DrawingGroup.ClipGeometry>
+    <GeometryDrawing Brush="White" Geometry="M58,84 L58,170 A70,22 0 0 0 198,170 L198,84 Z"/>
+    <GeometryDrawing Brush="#BFDBFE" Geometry="M58,84 A70,22 0 1 1 198,84 A70,22 0 1 1 58,84 Z"/>
+    <GeometryDrawing Geometry="M62,113 A68,22 0 0 0 194,113 M62,142 A68,22 0 0 0 194,142">
+      <GeometryDrawing.Pen><Pen Brush="#2563EB" Thickness="7"/></GeometryDrawing.Pen>
+    </GeometryDrawing>
+  </DrawingGroup>
+  <!-- права половина, зміщена (розбивка) -->
+  <DrawingGroup>
+    <DrawingGroup.Transform><TranslateTransform X="10" Y="-12"/></DrawingGroup.Transform>
+    <DrawingGroup.ClipGeometry><RectangleGeometry Rect="132,0,124,256"/></DrawingGroup.ClipGeometry>
+    <GeometryDrawing Brush="White" Geometry="M58,84 L58,170 A70,22 0 0 0 198,170 L198,84 Z"/>
+    <GeometryDrawing Brush="#BFDBFE" Geometry="M58,84 A70,22 0 1 1 198,84 A70,22 0 1 1 58,84 Z"/>
+    <GeometryDrawing Geometry="M62,113 A68,22 0 0 0 194,113 M62,142 A68,22 0 0 0 194,142">
+      <GeometryDrawing.Pen><Pen Brush="#2563EB" Thickness="7"/></GeometryDrawing.Pen>
+    </GeometryDrawing>
+  </DrawingGroup>
+  <!-- значок перевірки -->
+  <GeometryDrawing Brush="#22C55E">
+    <GeometryDrawing.Pen><Pen Brush="#1E3A8A" Thickness="9"/></GeometryDrawing.Pen>
+    <GeometryDrawing.Geometry><EllipseGeometry Center="192,192" RadiusX="40" RadiusY="40"/></GeometryDrawing.Geometry>
+  </GeometryDrawing>
+  <GeometryDrawing Geometry="M173,192 L187,206 L212,179">
+    <GeometryDrawing.Pen><Pen Brush="White" Thickness="11" StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/></GeometryDrawing.Pen>
+  </GeometryDrawing>
+</DrawingGroup>

@@ -1,37 +1,26 @@
-﻿using System;
-using System.IO;
-
-namespace TPDSSDataManager.Services
+﻿namespace TPDSSDataManager.Services
 {
+    /// <summary>
+    /// Журнал технічних помилок (TPDSS_Errors.txt) у папці результату.
+    /// Файл створюється лише тоді, коли сталася помилка.
+    /// </summary>
     public class SimpleLogger
     {
         private readonly string _logFilePath;
-        private const long MaxFileSizeBytes = 1024 * 1024;
 
         public SimpleLogger(string targetDirectory)
         {
             _logFilePath = Path.Combine(targetDirectory, "TPDSS_Errors.txt");
-
-            // Видаляємо старий лог при кожному новому запуску операції
-            if (File.Exists(_logFilePath))
-            {
-                try { File.Delete(_logFilePath); } catch { }
-            }
+            try { if (File.Exists(_logFilePath)) File.Delete(_logFilePath); } catch { }
         }
+
+        public string LogFilePath => _logFilePath;
 
         public void LogError(string context, string errorMessage)
         {
             try
             {
-                if (File.Exists(_logFilePath))
-                {
-                    FileInfo fi = new FileInfo(_logFilePath);
-                    if (fi.Length > MaxFileSizeBytes) File.Delete(_logFilePath);
-                }
-
-                string logEntry = $"[{DateTime.Now:dd.MM.yyyy HH:mm:ss}] [{context}] {errorMessage}{Environment.NewLine}";
-
-                File.AppendAllText(_logFilePath, logEntry);
+                File.AppendAllText(_logFilePath, $"[{DateTime.Now:dd.MM.yyyy HH:mm:ss}] [{context}] {errorMessage}{Environment.NewLine}");
             }
             catch { }
         }

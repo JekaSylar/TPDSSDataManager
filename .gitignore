@@ -480,3 +480,8 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Local files
+CLAUDE.md
+test_db/
+installer/Output/

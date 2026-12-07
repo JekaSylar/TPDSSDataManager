@@ -7,6 +7,11 @@ namespace TPDSSDataManager.Models
     public class TreeNode : INotifyPropertyChanged
     {
         public string Name { get; set; } = string.Empty;
+
+        /// <summary>Кількість рядків (сума по таблицях ТП ДСС), що належать вузлу.</summary>
+        public int RowCount { get; set; }
+        public string RowCountText => $"{RowCount} рядк.";
+
         public ObservableCollection<TreeNode> Children { get; set; } = new ObservableCollection<TreeNode>();
         public TreeNode? Parent { get; set; }
 
