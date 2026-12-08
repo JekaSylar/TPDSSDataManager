@@ -12,6 +12,10 @@ namespace TPDSSDataManager.Models
         public int RowCount { get; set; }
         public string RowCountText => $"{RowCount} рядк.";
 
+        /// <summary>Пояснення, якщо вузол підозрілий (наприклад, описка в назві ССП у вихідній базі).</summary>
+        public string Warning { get; set; } = string.Empty;
+        public bool HasWarning => Warning.Length > 0;
+
         public ObservableCollection<TreeNode> Children { get; set; } = new ObservableCollection<TreeNode>();
         public TreeNode? Parent { get; set; }
 

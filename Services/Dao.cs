@@ -15,9 +15,90 @@ namespace TPDSSDataManager.Services
         public const string SspField = "Назва ССП";
         public const string SpField = "Назва СП";
 
+        /// <summary>
+        /// Поля, які заповнюють управління у формі. Перевірено на реальних файлах: інших полів управління не змінюють.
+        /// </summary>
+        public static readonly HashSet<string> EditableFields = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Контроль виконання", "Примітки", "Відповідальна особа", "Місяць відображення"
+        };
+
+        /// <summary>Текстові поля управлінь, з яких при склейці прибираються пробіли на початку й у кінці.</summary>
+        public static readonly string[] TrimmedFields = { "Контроль виконання", "Примітки", "Відповідальна особа" };
+
+        /// <summary>
+        /// Службові поля, які форма заповнює сама (коли й ким змінено тощо). У перегляді змін за замовчуванням приховані.
+        /// </summary>
+        public static readonly HashSet<string> ServiceFields = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "update_date", "Змінено", "Ким змінено", "Створено", "Ким створено", "Тип вмісту", "Ідентифікатор екземпляра робочого процесу"
+        };
+
+        /// <summary>Службові поля, які переносяться разом зі змінами управління (позначки про редагування).</summary>
+        private static readonly HashSet<string> ServiceFieldsToCopy = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "update_date", "Змінено", "Ким змінено"
+        };
+
+        /// <summary>
+        /// Чи переносити поле з файлу управління в наявний рядок. У режимі захисту — лише поля, які заповнюють
+        /// управління, та позначки про редагування; інакше — усі поля.
+        /// </summary>
+        public static bool IsCopied(string field, bool onlyEditable) =>
+            !onlyEditable || EditableFields.Contains(field) || ServiceFieldsToCopy.Contains(field);
+
+        /// <summary>Зміна в полі, яке управління не заповнює (не службове) — ознака випадкового редагування.</summary>
+        public static bool IsForeignField(string field) =>
+            !EditableFields.Contains(field) && !ServiceFields.Contains(field);
+
+        /// <summary>
+        /// Чи відкрита база зараз в Access чи іншій програмі: поруч є файл блокування .laccdb,
+        /// і сам файл не вдається відкрити монопольно (залишений після збою .laccdb не рахується).
+        /// </summary>
+        public static bool IsOpenElsewhere(string path)
+        {
+            try
+            {
+                if (!File.Exists(path) || !File.Exists(Path.ChangeExtension(path, ".laccdb"))) return false;
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+                return false;
+            }
+            catch (IOException) { return true; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+
         // Стара назва ССП, яку потрібно замінювати на актуальну
         public const string LegacySspName = "04. Управління координації";
         public const string ActualSspName = "04. Управління координації процесу збирання даних";
+
+        /// <summary>
+        /// Шукає ССП, яких насправді немає, — помилки введення у вихідній базі. Приклад: рядок з ССП
+        /// «17. Департамент управління персоналом» і СП «20. Головний спеціаліст з питань захисту інформації».
+        /// Ознака: у ССП лише кілька рядків, і кожен його СП — це інше управління або підрозділ іншого управління.
+        /// </summary>
+        /// <param name="bySsp">ССП → (СП → кількість рядків).</param>
+        /// <returns>ССП → перелік його СП для пояснення.</returns>
+        public static Dictionary<string, string> FindMisassignedSsp(Dictionary<string, Dictionary<string, int>> bySsp)
+        {
+            const int maxRows = 5;
+            var owners = new Dictionary<string, HashSet<string>>();
+            foreach (var (ssp, sps) in bySsp)
+                foreach (var sp in sps.Keys.Where(s => s.Length > 0))
+                {
+                    if (!owners.TryGetValue(sp, out var set)) owners[sp] = set = new HashSet<string>();
+                    set.Add(ssp);
+                }
+
+            var result = new Dictionary<string, string>();
+            foreach (var (ssp, sps) in bySsp)
+            {
+                if (ssp.Length == 0 || sps.Count == 0 || sps.Values.Sum() > maxRows) continue;
+                bool foreign = sps.Keys.All(sp => sp.Length > 0 && sp != ssp &&
+                                                  (bySsp.ContainsKey(sp) || owners[sp].Any(o => o != ssp)));
+                if (foreign) result[ssp] = string.Join(", ", sps.Keys.Select(sp => $"«{sp}»"));
+            }
+            return result;
+        }
 
         public const int OpenDynaset = (int)RecordsetTypeEnum.dbOpenDynaset;
         public const int OpenSnapshot = (int)RecordsetTypeEnum.dbOpenSnapshot;

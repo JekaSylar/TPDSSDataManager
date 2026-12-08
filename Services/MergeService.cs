@@ -58,6 +58,11 @@ namespace TPDSSDataManager.Services
         public int NewRows { get; set; }
         public int ComplexEdits { get; set; }
         public int Mismatches { get; set; }
+        /// <summary>Змін у полях, які управління не заповнює, що не перенесено (захист увімкнено).</summary>
+        public int SkippedForeignEdits { get; set; }
+        /// <summary>Значень, у яких прибрано пробіли на початку чи в кінці.</summary>
+        public int TrimmedValues { get; set; }
+        public bool OnlyEditableFields { get; set; }
         public TimeSpan Duration { get; set; }
         public List<string> Warnings { get; } = new();
         public bool Verified => Mismatches == 0;
@@ -98,6 +103,21 @@ namespace TPDSSDataManager.Services
         /// Більше — це вже повна база, а не файл управління.
         /// </summary>
         public const int MaxUnitsPerPiece = 3;
+
+        /// <summary>
+        /// Захист від випадкових правок: у наявні рядки переносяться лише поля, які заповнюють управління
+        /// (<see cref="Dao.EditableFields"/>). Нові рядки додаються повністю.
+        /// </summary>
+        public bool OnlyEditableFields { get; set; } = true;
+
+        /// <summary>Звичайні поля, що переносяться з файлу управління в наявні рядки.</summary>
+        private static List<string> CopiedScalar(TableSnapshot o, TableSnapshot p, bool onlyEditable) =>
+            o.ScalarFields.Where(f => !f.Equals(Dao.PkField, StringComparison.OrdinalIgnoreCase) && p.IndexOf(f) >= 0 &&
+                                      Dao.IsCopied(f, onlyEditable)).ToList();
+
+        /// <summary>Багатозначні поля, що переносяться з файлу управління в наявні рядки.</summary>
+        private static List<string> CopiedComplex(TableSnapshot o, TableSnapshot p, bool onlyEditable) =>
+            o.ComplexFields.Where(f => p.ComplexFields.Contains(f, StringComparer.OrdinalIgnoreCase) && Dao.IsCopied(f, onlyEditable)).ToList();
 
         private static string NormSsp(string s) => s == Dao.LegacySspName ? Dao.ActualSspName : s;
 
@@ -147,7 +167,7 @@ namespace TPDSSDataManager.Services
                         }
                         var ps = GetSnapshots(engine, item.FilePath, ct);
                         snaps[item] = ps;
-                        AnalyzePiece(a, ps, orig);
+                        AnalyzePiece(a, ps, orig, OnlyEditableFields);
                     }
                     catch (OperationCanceledException) { throw; }
                     catch (Exception ex)
@@ -196,6 +216,8 @@ namespace TPDSSDataManager.Services
                     var total = new Dictionary<string, int>();
                     var covered = new Dictionary<string, int>();
                     var files = new Dictionary<string, SortedSet<string>>();
+                    var bySsp = new Dictionary<string, Dictionary<string, int>>();
+                    var idsBySsp = new Dictionary<string, List<int>>();
                     foreach (var t in Dao.DataTables)
                     {
                         var o = orig[t];
@@ -205,6 +227,11 @@ namespace TPDSSDataManager.Services
                             string ssp = NormSsp(o.Get(id, Dao.SspField));
                             if (ssp.Length == 0) ssp = "(без ССП)";
                             total[ssp] = total.GetValueOrDefault(ssp) + 1;
+                            if (!bySsp.TryGetValue(ssp, out var spMap)) bySsp[ssp] = spMap = new Dictionary<string, int>();
+                            string sp = o.Get(id, Dao.SpField);
+                            spMap[sp] = spMap.GetValueOrDefault(sp) + 1;
+                            if (!idsBySsp.TryGetValue(ssp, out var ids)) idsBySsp[ssp] = ids = new List<int>();
+                            ids.Add(id);
                             if (claimed[t].TryGetValue(id, out var by))
                             {
                                 covered[ssp] = covered.GetValueOrDefault(ssp) + 1;
@@ -214,12 +241,24 @@ namespace TPDSSDataManager.Services
                         }
                     }
                     static string Prefix(string ssp) => System.Text.RegularExpressions.Regex.Match(ssp, @"^\d+").Value;
+                    var misassigned = Dao.FindMisassignedSsp(bySsp);
                     foreach (var (ssp, n) in total.OrderBy(x => x.Key, StringComparer.CurrentCulture))
                     {
                         int cov = covered.GetValueOrDefault(ssp);
                         bool unassigned = ssp == "(без ССП)";
+                        bool dataError = false;
                         string note = "";
-                        if (!unassigned && cov == 0)
+                        if (!unassigned && cov == 0 && misassigned.TryGetValue(ssp, out var sps))
+                        {
+                            // Помилка введення у вихідній базі: такого управління немає, файлу для нього не було
+                            dataError = true;
+                            string ids = string.Join(", ", idsBySsp[ssp].OrderBy(i => i));
+                            note = $"Це не помилка розбивки чи склейки, а описка у вихідній базі: у рядку з ідентифікатором {ids} " +
+                                   $"вказано ССП «{ssp}», а підрозділ (СП) — {sps}, тобто інше управління. Тому окремого файлу " +
+                                   "для нього немає, і рядок залишиться таким, як у вихідній базі. Щоб повідомлення зникло, " +
+                                   "виправте «Назва ССП» цього рядка у вихідній базі.";
+                        }
+                        else if (!unassigned && cov == 0)
                         {
                             // Типовий випадок: два ССП з однаковим номером. Стара версія програми записувала їх
                             // в один файл pl_srv_NN.accdb, тому одне з управлінь свого файлу не отримувало.
@@ -235,6 +274,7 @@ namespace TPDSSDataManager.Services
                             TotalRows = n,
                             CoveredRows = cov,
                             IsUnassigned = unassigned,
+                            IsDataError = dataError,
                             Note = note,
                             Files = files.TryGetValue(ssp, out var f) ? string.Join(", ", f) : ""
                         });
@@ -284,7 +324,7 @@ namespace TPDSSDataManager.Services
             a.Problems.Add(message);
         }
 
-        private static void AnalyzePiece(PieceAnalysis a, Dictionary<string, TableSnapshot> ps, Dictionary<string, TableSnapshot>? orig)
+        private static void AnalyzePiece(PieceAnalysis a, Dictionary<string, TableSnapshot> ps, Dictionary<string, TableSnapshot>? orig, bool onlyEditable)
         {
             var units = new SortedSet<string>(StringComparer.CurrentCulture);
             var rowsParts = new List<string>();
@@ -328,20 +368,33 @@ namespace TPDSSDataManager.Services
                     Warn(a, $"[{t}]: видалено колонки {string.Join(", ", missing)} — їх значення залишаться з вихідної бази");
 
                 var common = o.ScalarFields.Where(f => !f.Equals(Dao.PkField, StringComparison.OrdinalIgnoreCase) && p.IndexOf(f) >= 0)
-                    .Select(f => (o: o.IndexOf(f), p: p.IndexOf(f))).ToList();
+                    .Select(f => (Name: f, o: o.IndexOf(f), p: p.IndexOf(f))).ToList();
                 var commonComplex = o.ComplexFields.Where(f => p.ComplexFields.Contains(f, StringComparer.OrdinalIgnoreCase)).ToList();
                 int sspIdx = o.IndexOf(Dao.SspField);
 
-                int changed = 0, added = 0, moved = 0, foreign = 0;
+                int changed = 0, added = 0, foreign = 0, foreignEdits = 0;
+                var foreignFields = new SortedSet<string>(StringComparer.CurrentCulture);
                 int spIdx = o.IndexOf(Dao.SpField);
                 foreach (var (id, prow) in p.Rows)
                 {
                     if (!o.Rows.TryGetValue(id, out var orow)) { added++; foreign++; continue; }
-                    bool diff = common.Any(c => orow[c.o] != prow[c.p]) ||
-                                commonComplex.Any(f => o.GetComplex(f, id) != p.GetComplex(f, id));
+                    bool diff = false, foreignEdit = false;
+                    foreach (var c in common)
+                    {
+                        if (orow[c.o] == prow[c.p]) continue;
+                        if (c.o == sspIdx && NormSsp(orow[c.o]) == NormSsp(prow[c.p])) continue;
+                        diff = true;
+                        if (Dao.IsForeignField(c.Name)) { foreignEdit = true; foreignFields.Add(c.Name); }
+                    }
+                    foreach (var f in commonComplex)
+                    {
+                        if (o.GetComplex(f, id) == p.GetComplex(f, id)) continue;
+                        diff = true;
+                        if (Dao.IsForeignField(f)) { foreignEdit = true; foreignFields.Add(f); }
+                    }
                     if (diff) changed++;
+                    if (foreignEdit) foreignEdits++;
                     bool sspDiff = sspIdx >= 0 && NormSsp(orow[sspIdx]) != NormSsp(p.Get(id, Dao.SspField));
-                    if (sspDiff) moved++;
                     // Управління не змінюють назви ССП/СП, тож розбіжність тут означає, що рядок з іншої версії бази
                     if (sspDiff || (spIdx >= 0 && p.IndexOf(Dao.SpField) >= 0 && orow[spIdx] != p.Get(id, Dao.SpField))) foreign++;
                 }
@@ -351,7 +404,10 @@ namespace TPDSSDataManager.Services
                 changedParts.Add(changed.ToString());
 
                 if (added > 0) Warn(a, $"[{t}]: {added} нових рядків — будуть додані в кінець таблиці");
-                if (moved > 0) Warn(a, $"[{t}]: у {moved} рядках змінено «{Dao.SspField}»");
+                if (foreignEdits > 0)
+                    Warn(a, $"[{t}]: у {foreignEdits} рядках змінено поля, які управління не заповнює ({string.Join(", ", foreignFields)}) — " +
+                            (onlyEditable ? "ці зміни не переносяться, значення залишаться з вихідної бази"
+                                          : "увага: захист вимкнено, ці зміни буде перенесено"));
 
                 // Рядки, які управління видалило (є у вихідній базі для тих самих ССП/СП, але немає у файлі)
                 var pairs = new HashSet<string>(p.Rows.Keys.Select(id => NormSsp(p.Get(id, Dao.SspField)) + "|" + p.Get(id, Dao.SpField)));
@@ -431,7 +487,7 @@ namespace TPDSSDataManager.Services
                         if (!p.Exists) continue;
                         var changedIds = new HashSet<int>();
                         if (orig != null && orig[t].Exists)
-                            foreach (var c in DiffTable(piece.FileName, t, orig[t], p))
+                            foreach (var c in DiffTable(piece.FileName, t, orig[t], p, OnlyEditableFields))
                             {
                                 result.Changes.Add(c);
                                 if (c.Kind != KindDeleted) changedIds.Add(c.Id);
@@ -496,7 +552,7 @@ namespace TPDSSDataManager.Services
             return "";
         }
 
-        private static IEnumerable<ChangeRecord> DiffTable(string file, string table, TableSnapshot o, TableSnapshot p)
+        private static IEnumerable<ChangeRecord> DiffTable(string file, string table, TableSnapshot o, TableSnapshot p, bool onlyEditable)
         {
             var common = o.ScalarFields.Where(f => !f.Equals(Dao.PkField, StringComparison.OrdinalIgnoreCase) && p.IndexOf(f) >= 0)
                 .Select(f => (Name: f, O: o.IndexOf(f), P: p.IndexOf(f))).ToList();
@@ -505,7 +561,9 @@ namespace TPDSSDataManager.Services
             ChangeRecord Make(TableSnapshot src, int id, string kind, string field, string oldV, string newV) => new()
             {
                 File = file, Table = table, Id = id, Kind = kind, Field = field, Old = oldV, New = newV,
-                Ssp = SspOf(src, id), Sp = src.Get(id, Dao.SpField), Name = RowName(src, id)
+                Ssp = SspOf(src, id), Sp = src.Get(id, Dao.SpField), Name = RowName(src, id),
+                IsForeign = kind == KindChanged && Dao.IsForeignField(field),
+                IsApplied = kind != KindChanged || Dao.IsCopied(field, onlyEditable)
             };
 
             foreach (var (id, prow) in p.Rows)
@@ -553,7 +611,8 @@ namespace TPDSSDataManager.Services
             IProgress<(double Percent, string Text)> progress, CancellationToken ct)
         {
             var sw = Stopwatch.StartNew();
-            var outcome = new MergeOutcome { ResultPath = resultPath };
+            bool onlyEditable = OnlyEditableFields;
+            var outcome = new MergeOutcome { ResultPath = resultPath, OnlyEditableFields = onlyEditable };
             string resultDir = Path.GetDirectoryName(resultPath) ?? ".";
             var logger = new SimpleLogger(resultDir);
             bool success = false;
@@ -609,7 +668,7 @@ namespace TPDSSDataManager.Services
                             if (!orig[t].Exists || !pieceSnaps[piece][t].Exists || pieceSnaps[piece][t].Rows.Count == 0) continue;
                             try
                             {
-                                ApplyPiece(db, t, linkPaths[piece], orig[t], pieceSnaps[piece][t], outcome, ct);
+                                ApplyPiece(db, t, linkPaths[piece], orig[t], pieceSnaps[piece][t], onlyEditable, outcome, ct);
                             }
                             catch (OperationCanceledException) { throw; }
                             catch (Exception ex)
@@ -624,7 +683,7 @@ namespace TPDSSDataManager.Services
 
                 // Перевірка результату
                 progress.Report((88, "Перевірка результату..."));
-                var expected = BuildExpected(orig, pieces.Select(p => pieceSnaps[p]).ToList());
+                var expected = BuildExpected(orig, pieces.Select(p => pieceSnaps[p]).ToList(), onlyEditable);
                 var mismatches = new List<string>();
                 Database dbr = Dao.OpenReadOnly(engine, workPath);
                 try
@@ -677,7 +736,8 @@ namespace TPDSSDataManager.Services
             catch (UnauthorizedAccessException) { return false; }
         }
 
-        private static void ApplyPiece(Database db, string table, string piecePath, TableSnapshot o, TableSnapshot p, MergeOutcome outcome, CancellationToken ct)
+        private static void ApplyPiece(Database db, string table, string piecePath, TableSnapshot o, TableSnapshot p, bool onlyEditable,
+            MergeOutcome outcome, CancellationToken ct)
         {
             string link = "tmp_link_" + Guid.NewGuid().ToString("N")[..8];
             TableDef td = db.CreateTableDef(link);
@@ -687,8 +747,7 @@ namespace TPDSSDataManager.Services
             try
             {
                 // 1. Звичайні поля: один запит UPDATE ... INNER JOIN по ідентифікатору
-                var common = o.ScalarFields
-                    .Where(f => !f.Equals(Dao.PkField, StringComparison.OrdinalIgnoreCase) && p.IndexOf(f) >= 0).ToList();
+                var common = CopiedScalar(o, p, onlyEditable);
                 if (common.Count > 0)
                 {
                     string set = string.Join(", ", common.Select(f => $"d.[{f}] = s.[{f}]"));
@@ -696,7 +755,46 @@ namespace TPDSSDataManager.Services
                     outcome.UpdatedRows += db.RecordsAffected;
                 }
 
-                var commonComplex = o.ComplexFields.Where(f => p.ComplexFields.Contains(f, StringComparer.OrdinalIgnoreCase)).ToList();
+                // Зміни в полях, які управління не заповнює, — не переносяться (лише рахуємо для звіту)
+                if (onlyEditable)
+                {
+                    var skipped = o.ScalarFields.Where(f => p.IndexOf(f) >= 0 && !Dao.IsCopied(f, true) && Dao.IsForeignField(f))
+                        .Select(f => (o: o.IndexOf(f), p: p.IndexOf(f), ssp: f.Equals(Dao.SspField, StringComparison.OrdinalIgnoreCase))).ToList();
+                    foreach (var (id, prow) in p.Rows)
+                        if (o.Rows.TryGetValue(id, out var orow))
+                            outcome.SkippedForeignEdits += skipped.Count(s => s.ssp ? NormSsp(orow[s.o]) != NormSsp(prow[s.p]) : orow[s.o] != prow[s.p]);
+                }
+
+                // Пробіли на початку й у кінці значень, які вводили управління
+                var trim = Dao.TrimmedFields.Where(f => common.Contains(f, StringComparer.OrdinalIgnoreCase)).ToList();
+                var updatedIds = p.Rows.Keys.Where(o.Rows.ContainsKey).ToList();
+                if (trim.Count > 0)
+                    foreach (var chunk in updatedIds.Chunk(200))
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        string cols = string.Join(", ", trim.Select(f => $"[{f}]"));
+                        Recordset rs = db.OpenRecordset($"SELECT [{Dao.PkField}], {cols} FROM [{table}] WHERE [{Dao.PkField}] IN ({string.Join(",", chunk)})", Dao.OpenDynaset);
+                        try
+                        {
+                            while (!rs.EOF)
+                            {
+                                bool editing = false;
+                                foreach (var f in trim)
+                                {
+                                    if (rs.Fields[f].Value is not string s || s.Trim() == s) continue;
+                                    object t = TrimValue(s);
+                                    if (!editing) { rs.Edit(); editing = true; }
+                                    rs.Fields[f].Value = t;
+                                    outcome.TrimmedValues++;
+                                }
+                                if (editing) rs.Update();
+                                rs.MoveNext();
+                            }
+                        }
+                        finally { rs.Close(); }
+                    }
+
+                var commonComplex = CopiedComplex(o, p, onlyEditable);
 
                 // 2. Багатозначні поля: редагуємо лише рядки, де значення відрізняються
                 foreach (var cf in commonComplex)
@@ -731,6 +829,7 @@ namespace TPDSSDataManager.Services
                 if (newIds.Count > 0)
                 {
                     bool autoInc = Dao.IsAutoIncrement(db, table, Dao.PkField);
+                    var allComplex = CopiedComplex(o, p, onlyEditable: false);
                     var insertFields = o.ScalarFields.Where(f => p.IndexOf(f) >= 0 &&
                         !(autoInc && f.Equals(Dao.PkField, StringComparison.OrdinalIgnoreCase))).ToList();
                     Recordset rsD = db.OpenRecordset($"SELECT * FROM [{table}] WHERE 1=0", Dao.OpenDynaset);
@@ -744,14 +843,20 @@ namespace TPDSSDataManager.Services
                                 while (!rsS.EOF)
                                 {
                                     rsD.AddNew();
-                                    foreach (var f in insertFields) rsD.Fields[f].Value = rsS.Fields[f].Value;
+                                    foreach (var f in insertFields)
+                                    {
+                                        object v = rsS.Fields[f].Value;
+                                        if (v is string s && Dao.TrimmedFields.Contains(f, StringComparer.OrdinalIgnoreCase)) v = TrimValue(s);
+                                        rsD.Fields[f].Value = v;
+                                    }
                                     rsD.Update();
-                                    if (commonComplex.Count > 0)
+                                    // Новий рядок додається повністю, тож і всі його багатозначні поля
+                                    if (allComplex.Count > 0)
                                     {
                                         Array bm = rsD.LastModified;
                                         rsD.set_Bookmark(ref bm);
                                         rsD.Edit();
-                                        foreach (var cf in commonComplex) CopyComplex(rsS.Fields[cf], rsD.Fields[cf]);
+                                        foreach (var cf in allComplex) CopyComplex(rsS.Fields[cf], rsD.Fields[cf]);
                                         rsD.Update();
                                     }
                                     outcome.NewRows++;
@@ -768,6 +873,13 @@ namespace TPDSSDataManager.Services
             {
                 db.TableDefs.Delete(link);
             }
+        }
+
+        /// <summary>Значення без пробілів на початку й у кінці; порожній рядок стає NULL (поля можуть не дозволяти "").</summary>
+        private static object TrimValue(string s)
+        {
+            string t = s.Trim();
+            return t.Length == 0 ? DBNull.Value : t;
         }
 
         private static void CopyComplex(Field src, Field dst)
@@ -804,7 +916,8 @@ namespace TPDSSDataManager.Services
             public int NewRows { get; set; }
         }
 
-        private static Dictionary<string, Expected> BuildExpected(Dictionary<string, TableSnapshot> orig, List<Dictionary<string, TableSnapshot>> pieces)
+        private static Dictionary<string, Expected> BuildExpected(Dictionary<string, TableSnapshot> orig, List<Dictionary<string, TableSnapshot>> pieces,
+            bool onlyEditable)
         {
             var result = new Dictionary<string, Expected>();
             foreach (var t in Dao.DataTables)
@@ -826,9 +939,8 @@ namespace TPDSSDataManager.Services
                 {
                     var p = ps[t];
                     if (!p.Exists) continue;
-                    var common = o.ScalarFields.Where(f => !f.Equals(Dao.PkField, StringComparison.OrdinalIgnoreCase) && p.IndexOf(f) >= 0)
-                        .Select(f => (o: o.IndexOf(f), p: p.IndexOf(f))).ToList();
-                    var commonComplex = o.ComplexFields.Where(f => p.ComplexFields.Contains(f, StringComparer.OrdinalIgnoreCase)).ToList();
+                    var common = CopiedScalar(o, p, onlyEditable).Select(f => (o: o.IndexOf(f), p: p.IndexOf(f))).ToList();
+                    var commonComplex = CopiedComplex(o, p, onlyEditable);
                     foreach (var (id, prow) in p.Rows)
                     {
                         if (!e.Rows.TryGetValue(id, out var erow)) { e.NewRows++; continue; }
@@ -886,6 +998,12 @@ namespace TPDSSDataManager.Services
             sb.AppendLine($"Оновлено рядків: {outcome.UpdatedRows}");
             sb.AppendLine($"Оновлено «Місяць відображення» та ін. багатозначних полів: {outcome.ComplexEdits}");
             sb.AppendLine($"Додано нових рядків: {outcome.NewRows}");
+            sb.AppendLine(outcome.OnlyEditableFields
+                ? $"Захист від випадкових правок: увімкнено (переносяться лише поля {string.Join(", ", Dao.EditableFields)}); " +
+                  $"не перенесено змін в інших полях: {outcome.SkippedForeignEdits}"
+                : "Захист від випадкових правок: ВИМКНЕНО — перенесено зміни в усіх полях");
+            if (outcome.TrimmedValues > 0)
+                sb.AppendLine($"Прибрано зайві пробіли на початку/в кінці значень: {outcome.TrimmedValues}");
             sb.AppendLine();
             sb.AppendLine(outcome.Verified
                 ? "ПЕРЕВІРКА: ✅ результат повністю відповідає вихідній базі з внесеними змінами управлінь."
@@ -921,8 +1039,24 @@ namespace TPDSSDataManager.Services
             }
             if (notSent.Count > 0)
             {
+                var bySsp = new Dictionary<string, Dictionary<string, int>>();
+                foreach (var t in Dao.DataTables)
+                {
+                    if (!orig[t].Exists) continue;
+                    foreach (var id in orig[t].Rows.Keys)
+                    {
+                        string ssp = NormSsp(orig[t].Get(id, Dao.SspField)), sp = orig[t].Get(id, Dao.SpField);
+                        if (!bySsp.TryGetValue(ssp, out var m)) bySsp[ssp] = m = new Dictionary<string, int>();
+                        m[sp] = m.GetValueOrDefault(sp) + 1;
+                    }
+                }
+                var misassigned = Dao.FindMisassignedSsp(bySsp);
+
                 sb.AppendLine("НЕ НАДІСЛАНО (рядки залишились як у вихідній базі):");
-                foreach (var (ssp, n) in notSent) sb.AppendLine($"  {n,6} рядк.  {ssp}");
+                foreach (var (ssp, n) in notSent)
+                    sb.AppendLine($"  {n,6} рядк.  {ssp}" + (misassigned.TryGetValue(ssp, out var sps)
+                        ? $"  ← описка у вихідній базі: СП {sps} належить іншому управлінню, файл не потрібен"
+                        : ""));
                 sb.AppendLine();
             }
 

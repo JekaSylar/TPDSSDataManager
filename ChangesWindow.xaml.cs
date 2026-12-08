@@ -9,12 +9,6 @@ namespace TPDSSDataManager
     /// <summary>Перегляд змін «було → стало» та незаповнених рядків одного файлу управління.</summary>
     public partial class ChangesWindow : Window
     {
-        /// <summary>Поля, які форма управління змінює сама — у перегляді за замовчуванням приховані.</summary>
-        private static readonly HashSet<string> TechFields = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "update_date", "Змінено", "Ким змінено", "Створено", "Ким створено", "Тип вмісту", "Ідентифікатор екземпляра робочого процесу"
-        };
-
         private const string AllFields = "(усі поля)";
 
         private readonly ReviewResult _review;
@@ -41,13 +35,17 @@ namespace TPDSSDataManager
             CmbField.ItemsSource = new[] { AllFields }.Concat(fields).ToList();
             CmbField.SelectedIndex = 0;
             BtnExport.IsEnabled = review.Changes.Count > 0;
+            int foreign = review.Changes.Count(c => c.IsForeign);
+            ChkOnlyForeign.Visibility = foreign > 0 ? Visibility.Visible : Visibility.Collapsed;
+            ChkOnlyForeign.Content = $"Лише «чужі» поля ({foreign})";
             UpdateCount();
         }
 
         private bool FilterChange(object o)
         {
             if (o is not ChangeRecord c) return false;
-            if (ChkHideTech.IsChecked == true && TechFields.Contains(c.Field)) return false;
+            if (ChkHideTech.IsChecked == true && Dao.ServiceFields.Contains(c.Field)) return false;
+            if (ChkOnlyForeign.IsChecked == true && !c.IsForeign) return false;
             if (CmbField.SelectedItem is string f && f != AllFields && c.FieldText != f) return false;
             string q = TxtSearch.Text.Trim();
             if (q.Length == 0) return true;

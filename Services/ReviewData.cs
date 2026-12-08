@@ -14,8 +14,21 @@ namespace TPDSSDataManager.Services
         public string Old { get; init; } = "";
         public string New { get; init; } = "";
 
+        /// <summary>
+        /// Зміна в полі, яке управління не заповнює (наприклад, «Найменування ПС»). Якщо увімкнено захист,
+        /// така зміна не переноситься в склеєну базу.
+        /// </summary>
+        public bool IsForeign { get; init; }
+
+        /// <summary>Чи потрапить зміна в склеєну базу.</summary>
+        public bool IsApplied { get; init; } = true;
+
         /// <summary>Для таблиці перегляду: назва поля або «Новий рядок» / «Видалено».</summary>
         public string FieldText => Field.Length > 0 ? Field : Kind;
+
+        public string Note => !IsForeign ? ""
+            : IsApplied ? "Управління це поле не заповнює — перевірте"
+            : "Управління це поле не заповнює — не переноситься";
     }
 
     /// <summary>Підсумок по одному ССП: чи надіслано файл і скільки рядків змінено.</summary>

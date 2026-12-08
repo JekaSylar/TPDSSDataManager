@@ -74,12 +74,20 @@ namespace TPDSSDataManager.Models
         public string Note { get; init; } = "";
         /// <summary>Рядки без назви ССП не потрапляють у жоден файл — їх не очікуємо від управлінь.</summary>
         public bool IsUnassigned { get; init; }
-        public bool IsComplete => IsUnassigned || CoveredRows >= TotalRows;
-        public bool IsMissing => !IsUnassigned && CoveredRows == 0;
+        /// <summary>
+        /// ССП, якого насправді немає (описка у вихідній базі): файлу для нього не було і не буде,
+        /// тому його не очікуємо від управлінь і не вважаємо, що його «не надіслали».
+        /// </summary>
+        public bool IsDataError { get; init; }
+        /// <summary>Чи очікуємо файл від цього ССП.</summary>
+        public bool IsExpected => !IsUnassigned && !IsDataError;
+        public bool IsComplete => !IsExpected || CoveredRows >= TotalRows;
+        public bool IsMissing => IsExpected && CoveredRows == 0;
         public bool HasNote => Note.Length > 0;
-        public string Icon => IsUnassigned ? "–" : IsComplete ? "✓" : IsMissing ? "✕" : "◐";
+        public string Icon => IsUnassigned ? "–" : IsDataError ? "!" : IsComplete ? "✓" : IsMissing ? "✕" : "◐";
         public string Info =>
             IsUnassigned ? $"{TotalRows} рядк. без назви ССП — залишаться як у вихідній базі"
+            : IsDataError ? $"описка у вихідній базі ({TotalRows} рядк.) — файл не потрібен"
             : IsComplete ? Files
             : IsMissing ? $"не надіслано ({TotalRows} рядк.)"
             : $"{CoveredRows} з {TotalRows} рядк. · {Files}";

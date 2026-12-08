@@ -157,11 +157,25 @@
                                 <TreeView.ItemTemplate>
                                     <HierarchicalDataTemplate ItemsSource="{Binding Children}">
                                         <CheckBox IsChecked="{Binding IsChecked}" Margin="0,1">
-                                            <TextBlock TextWrapping="Wrap" MaxWidth="640">
-                                                <Run Text="{Binding Name, Mode=OneWay}"/>
-                                                <Run Text="  ·  " Foreground="#9CA3AF"/>
-                                                <Run Text="{Binding RowCountText, Mode=OneWay}" Foreground="{StaticResource MutedBrush}" FontSize="12"/>
-                                            </TextBlock>
+                                            <StackPanel>
+                                                <TextBlock TextWrapping="Wrap" MaxWidth="640">
+                                                    <Run Text="{Binding Name, Mode=OneWay}"/>
+                                                    <Run Text="  ·  " Foreground="#9CA3AF"/>
+                                                    <Run Text="{Binding RowCountText, Mode=OneWay}" Foreground="{StaticResource MutedBrush}" FontSize="12"/>
+                                                </TextBlock>
+                                                <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" MaxWidth="640" FontSize="11"
+                                                           Foreground="{StaticResource WarningBrush}">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding HasWarning}" Value="False">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </StackPanel>
                                         </CheckBox>
                                     </HierarchicalDataTemplate>
                                 </TreeView.ItemTemplate>
@@ -462,6 +476,10 @@
                                             <DataTrigger Binding="{Binding IsUnassigned}" Value="True">
                                                 <Setter TargetName="Mark" Property="Foreground" Value="{StaticResource MutedBrush}"/>
                                             </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsDataError}" Value="True">
+                                                <Setter TargetName="Mark" Property="Foreground" Value="{StaticResource WarningBrush}"/>
+                                                <Setter TargetName="InfoText" Property="Foreground" Value="{StaticResource WarningBrush}"/>
+                                            </DataTrigger>
                                             <DataTrigger Binding="{Binding HasNote}" Value="True">
                                                 <Setter TargetName="NoteText" Property="Visibility" Value="Visible"/>
                                             </DataTrigger>
@@ -482,6 +500,9 @@
                                 ToolTip="Вивантажити зміни «було → стало», незаповнені рядки та підсумок по управліннях у книгу Excel"/>
                         <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                             <TextBlock x:Name="TxtMergeSummary" Text="3. Додайте файли — програма перевірить їх перед склейкою" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                            <CheckBox x:Name="ChkOnlyEditable" Margin="0,6,0,0" IsChecked="True" Click="ChkOnlyEditable_Click"
+                                      Content="Переносити лише поля, які заповнюють управління (Контроль виконання, Примітки, Відповідальна особа, Місяць відображення)"
+                                      ToolTip="Захист від випадкових правок: якщо управління змінило, наприклад, «Найменування ПС» чи «Назва ССП», ця зміна не потрапить у склеєну базу (у перегляді змін такі рядки виділено). Нові рядки додаються повністю."/>
                             <StackPanel x:Name="MergeResultLinks" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
                                 <Button Content="Відкрити папку з результатом" Style="{StaticResource LinkButton}" Click="BtnOpenResultFolder_Click"/>
                                 <TextBlock Text="  ·  " Foreground="{StaticResource MutedBrush}"/>
@@ -614,6 +635,12 @@
                                 (за полем «Ідентифікатор»), включно з багатозначним полем «Місяць відображення». Тому структура таблиць, довідники,
                                 запити та порядок рядків залишаються такими, як до розбивки, а рядки управлінь, які не надіслали файл, не губляться.
                                 Після склейки програма автоматично звіряє результат і зберігає поруч звіт <Run FontWeight="SemiBold">…_звіт.txt</Run>.
+                            </TextBlock>
+                            <TextBlock TextWrapping="Wrap" LineHeight="20" Margin="0,6,0,0">
+                                <Run FontWeight="SemiBold">Захист від випадкових правок.</Run> Управління заповнюють лише «Контроль виконання», «Примітки»,
+                                «Відповідальна особа» та «Місяць відображення», тож у склеєну базу переносяться лише ці поля. Якщо управління випадково
+                                змінило інше поле (наприклад, «Найменування ПС»), файл позначається «Увага», а в перегляді змін такі рядки виділено —
+                                значення залишиться з вихідної бази. Захист можна вимкнути галочкою внизу сторінки «Склейка».
                             </TextBlock>
                         </StackPanel>
                     </Border>

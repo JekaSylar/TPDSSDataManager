@@ -1,5 +1,34 @@
 # Changelog
 
+## v2.3.0 — 2026-12-08
+
+### New
+
+- **Protection from accidental edits.** Departments fill in only four fields: `Контроль виконання`, `Примітки`, `Відповідальна особа` and `Місяць відображення` (checked on all real files). The merge now carries only these fields, plus the «змінено» marks (`update_date`, `Змінено`, `Ким змінено`), into existing rows.
+  - If a department changed any other field (`Найменування ПС`, `Назва ССП`, dates, codes…), the file is marked «Увага» with the list of fields, and the value from the original database is kept.
+  - The review window highlights such changes and adds a «Примітка» column. A filter «Лише «чужі» поля» shows only them. The Excel export has the same column.
+  - The merge report shows how many such changes were not carried over.
+  - The checkbox «Переносити лише поля, які заповнюють управління» on «Склейка» turns the protection off. Turning it off asks for confirmation; the choice is remembered.
+  - New rows are still added in full.
+- **Warning when a database is open in Access.** Before a split, and before a merge, the app checks whether the original database or a department file is open in Access. A copy of a database that is being edited may be incomplete. The app offers to close Access and check again, to continue anyway, or to go back. A stale `.laccdb` left after a crash does not trigger the warning.
+- **Typo in «Назва ССП» in the original database is recognised.** A ССП with a few rows whose СП belongs to another department (for example «17. Департамент управління персоналом» with СП «20. Головний спеціаліст з питань захисту інформації») is shown with an explanation:
+  - on «Розбивка» it is unchecked, because no department needs such a file;
+  - on «Склейка» it is not counted as «не надіслали»; the note gives the row's `Ідентифікатор`;
+  - the merge report marks it as a typo in the original database.
+- **Self-test for releases.** `tools\selftest.ps1` builds the app and runs it with `--selftest`. It splits the real original database, merges the unchanged pieces (the result must equal the original), merges the real filled files with protection on and off, and verifies everything. Nothing in `test_db` is changed.
+
+### Improved
+
+- **Spaces are trimmed.** Leading and trailing spaces in `Контроль виконання`, `Примітки` and `Відповідальна особа` are removed in the rows a department sent. A value of spaces only becomes empty.
+- The code of the main window is split into files by page: `MainWindow.Split.cs`, `MainWindow.Merge.cs`, `MainWindow.MergeReview.cs`, `MainWindow.MergeRun.cs`, `MainWindow.Updates.cs`.
+
+### Files
+
+| File | Purpose |
+|---|---|
+| `TPDSSDataManagerSetup_2.3.0.exe` | Installer (SHA-256 `83521AC62575B8A89CD888AB3495DB3C15D0851BFD769E1B55976853738CDDCC`) |
+| `update.json` | Update manifest for `https://soft.donetskstat.gov.ua/tpdss/` |
+
 ## v2.2.0 — 2026-12-08
 
 ### New

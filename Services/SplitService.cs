@@ -54,10 +54,18 @@ namespace TPDSSDataManager.Services
                 if (found == 0)
                     throw new InvalidOperationException("У файлі немає таблиць «" + string.Join("», «", Dao.DataTables) + "». Можливо, обрано не той файл.");
 
+                var misassigned = Dao.FindMisassignedSsp(counts);
                 var nodes = new List<TreeNode>();
                 foreach (var (ssp, spMap) in counts.OrderBy(x => x.Key, StringComparer.CurrentCulture))
                 {
                     var parent = new TreeNode { Name = ssp, RowCount = spMap.Values.Sum() };
+                    if (misassigned.TryGetValue(ssp, out var sps))
+                    {
+                        // Описка у вихідній базі — такого управління немає, файл для нього нікому надсилати
+                        parent.Warning = $"⚠ Схоже на описку у вихідній базі: підрозділ (СП) {sps} належить іншому управлінню. " +
+                                         "Тому прапорець знято: файл для нього нікому не потрібен, а рядок при склейці залишиться як є. Краще виправте «Назва ССП» у вихідній базі.";
+                        parent.IsChecked = false;
+                    }
                     var children = spMap.Where(x => x.Key.Length > 0 && x.Key != ssp).OrderBy(x => x.Key, StringComparer.CurrentCulture).ToList();
                     if (children.Count > 1)
                         foreach (var (sp, n) in children)

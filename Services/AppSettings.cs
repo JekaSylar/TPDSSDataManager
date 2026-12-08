@@ -19,6 +19,9 @@ namespace TPDSSDataManager.Services
         /// <summary>Користувач закрив підказку «Як склеїти» на сторінці склейки.</summary>
         public bool MergeHintDismissed { get; set; }
 
+        /// <summary>Склеювати лише поля, які заповнюють управління (захист від випадкових правок).</summary>
+        public bool OnlyEditableFields { get; set; } = true;
+
 
         /// <summary>Останню склейку: файли/архіви, з яких її зроблено, та куди збережено результат.</summary>
         public List<string> LastMergeSources { get; set; } = new();

@@ -71,6 +71,11 @@
             <Setter Property="Foreground" Value="#166534"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
         </Style>
+        <Style x:Key="ForeignNote" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{StaticResource WarningBrush}"/>
+        </Style>
         <Style TargetType="TextBox">
             <Setter Property="Padding" Value="6,5"/>
             <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
@@ -108,9 +113,25 @@
                         <ComboBox x:Name="CmbField" Width="230" SelectionChanged="Filter_Changed"/>
                         <CheckBox x:Name="ChkHideTech" Content="Сховати службові поля" IsChecked="True" Margin="16,0,0,0"
                                   Click="Filter_Changed" ToolTip="update_date, Змінено, Ким змінено тощо — їх змінює форма автоматично"/>
+                        <CheckBox x:Name="ChkOnlyForeign" Margin="16,0,0,0" Click="Filter_Changed" Visibility="Collapsed"
+                                  Foreground="{StaticResource WarningBrush}"
+                                  ToolTip="Зміни в полях, які управління не заповнює (наприклад, «Найменування ПС»). Найімовірніше, це випадкові правки"/>
                         <TextBlock x:Name="TxtChangesCount" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"/>
                     </DockPanel>
                     <DataGrid x:Name="GridChanges" Grid.Row="1">
+                        <DataGrid.RowStyle>
+                            <Style TargetType="DataGridRow">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsForeign}" Value="True">
+                                        <Setter Property="Background" Value="{StaticResource WarningSoftBrush}"/>
+                                        <Setter Property="ToolTip" Value="{Binding Note}"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsApplied}" Value="False">
+                                        <Setter Property="Opacity" Value="0.6"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGrid.RowStyle>
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="70"/>
                             <DataGridTextColumn Header="СП" Binding="{Binding Sp}" Width="170" ElementStyle="{StaticResource Wrap}"/>
@@ -118,6 +139,7 @@
                             <DataGridTextColumn Header="Поле" Binding="{Binding FieldText}" Width="150" ElementStyle="{StaticResource Wrap}"/>
                             <DataGridTextColumn Header="Було" Binding="{Binding Old}" Width="1.5*" ElementStyle="{StaticResource OldValue}"/>
                             <DataGridTextColumn Header="Стало" Binding="{Binding New}" Width="1.5*" ElementStyle="{StaticResource NewValue}"/>
+                            <DataGridTextColumn Header="Примітка" Binding="{Binding Note}" Width="150" ElementStyle="{StaticResource ForeignNote}"/>
                             <DataGridTextColumn Header="Таблиця" Binding="{Binding Table}" Width="110" ElementStyle="{StaticResource Wrap}"/>
                         </DataGrid.Columns>
                     </DataGrid>

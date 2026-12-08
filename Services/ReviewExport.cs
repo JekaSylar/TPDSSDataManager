@@ -18,9 +18,9 @@ namespace TPDSSDataManager.Services
 
             var ch = new XlsxWriter.Sheet { Name = "Зміни" }
                 .Col("ССП", 40).Col("СП", 40).Col("Таблиця", 14).Col("Ідентифікатор", 12).Col("Найменування", 50)
-                .Col("Що сталося", 12).Col("Поле", 22).Col("Було", 45).Col("Стало", 45).Col("Файл", 18);
+                .Col("Що сталося", 12).Col("Поле", 22).Col("Було", 45).Col("Стало", 45).Col("Примітка", 30).Col("Файл", 18);
             foreach (var c in review.Changes)
-                ch.Add(c.Ssp, c.Sp, c.Table, c.Id, c.Name, c.Kind, c.Field, c.Old, c.New, c.File);
+                ch.Add(c.Ssp, c.Sp, c.Table, c.Id, c.Name, c.Kind, c.Field, c.Old, c.New, c.Note, c.File);
             sheets.Add(ch);
 
             XlsxWriter.Save(path, sheets);
