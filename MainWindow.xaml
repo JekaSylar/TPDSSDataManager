@@ -2,8 +2,10 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="ТП ДСС: розбивка та склейка — ГУС у Донецькій області"
+        Icon="pack://application:,,,/assets/img/logo.ico"
         Height="780" Width="1300" MinHeight="620" MinWidth="1080"
         WindowStartupLocation="CenterScreen"
+        WindowState="Maximized"
         Background="{StaticResource BgBrush}"
         Foreground="{StaticResource TextBrush}"
         FontFamily="Segoe UI" FontSize="13"
@@ -182,15 +184,38 @@
                     <TextBlock Text="Склейка" Style="{StaticResource PageTitle}"/>
                     <TextBlock Style="{StaticResource PageSubtitle}"
                                Text="Переносить зміни з файлів управлінь у копію вихідної бази. Структура, довідники та рядки управлінь, що не надіслали файл, залишаються такими, як були до розбивки."/>
+                    <!-- Підказка для нового користувача: показується, поки її не закриють -->
+                    <Border x:Name="MergeHint" Background="{StaticResource AccentSoftBrush}" BorderBrush="#C7D7FB" BorderThickness="1"
+                            CornerRadius="10" Padding="16,12" Margin="0,0,0,14" Visibility="Collapsed">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Зрозуміло, сховати" VerticalAlignment="Top" Padding="12,5" FontSize="12"
+                                    Click="BtnHideMergeHint_Click"/>
+                            <StackPanel Margin="0,0,16,0">
+                                <TextBlock Text="Як склеїти — три кроки" FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" Margin="0,0,0,6"/>
+                                <TextBlock TextWrapping="Wrap" Margin="0,0,0,3">
+                                    <Run FontWeight="SemiBold" Text="1. Вихідна база."/>
+                                    <Run Text="Оберіть повну базу, яку розбивали на файли (її надсилає той, хто робив розбивку). Можна просто додати її разом з файлами — програма розпізнає її сама."/>
+                                </TextBlock>
+                                <TextBlock TextWrapping="Wrap" Margin="0,0,0,3">
+                                    <Run FontWeight="SemiBold" Text="2. Файли від управлінь."/>
+                                    <Run Text="Перетягніть у вікно папку, файли чи архіви (zip, rar, 7z). Назви файлів можуть бути будь-якими."/>
+                                </TextBlock>
+                                <TextBlock TextWrapping="Wrap">
+                                    <Run FontWeight="SemiBold" Text="3. Перевірка і склейка."/>
+                                    <Run Text="Кнопка «👁 Зміни» в рядку файлу показує, що змінило управління. Коли все гаразд — натисніть «Склеїти»."/>
+                                </TextBlock>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
                 </StackPanel>
 
                 <Grid Grid.Row="1">
-                    <Border Style="{StaticResource Card}" Padding="18,14">
+                    <Border x:Name="CardOriginal" Style="{StaticResource Card}" Padding="18,14">
                         <DockPanel>
                             <Button DockPanel.Dock="Right" x:Name="BtnSelectOriginal" Content="Обрати…" VerticalAlignment="Center" Click="BtnSelectOriginal_Click"/>
                             <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
                                 <TextBlock Text="1. Вихідна база (та, яку розбивали)" Style="{StaticResource SectionTitle}" Margin="0,0,0,2"/>
-                                <TextBlock x:Name="TxtOriginalPath" Text="Не обрано — оберіть файл, з якого робили розбивку" Style="{StaticResource Hint}"/>
+                                <TextBlock x:Name="TxtOriginalPath" Text="Не обрано" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
                             </StackPanel>
                         </DockPanel>
                     </Border>
@@ -360,6 +385,28 @@
                                             <DataGridTemplateColumn.CellTemplate>
                                                 <DataTemplate>
                                                     <TextBlock Text="{Binding RowsText}" VerticalAlignment="Center" ToolTip="Рядків у таблицях [ТП ДСС(4рівень)] + [ТП ДСС_123]"/>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                        <DataGridTemplateColumn Header="" Width="104">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <Button x:Name="BtnReview" Click="BtnReviewPiece_Click" Padding="9,4" FontSize="12" HorizontalAlignment="Left"
+                                                            Foreground="{StaticResource AccentBrush}" Background="{StaticResource AccentSoftBrush}" BorderThickness="0"
+                                                            ToolTip="Переглянути, що змінило управління (було → стало), та незаповнені рядки">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="&#xE890;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                                            <TextBlock Text="Зміни" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                    </Button>
+                                                    <DataTemplate.Triggers>
+                                                        <DataTrigger Binding="{Binding Status}" Value="Error">
+                                                            <Setter TargetName="BtnReview" Property="Visibility" Value="Hidden"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Status}" Value="Pending">
+                                                            <Setter TargetName="BtnReview" Property="IsEnabled" Value="False"/>
+                                                        </DataTrigger>
+                                                    </DataTemplate.Triggers>
                                                 </DataTemplate>
                                             </DataGridTemplateColumn.CellTemplate>
                                         </DataGridTemplateColumn>

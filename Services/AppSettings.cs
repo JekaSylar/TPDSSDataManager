@@ -16,6 +16,9 @@ namespace TPDSSDataManager.Services
         public bool CompactPieces { get; set; } = true;
         public bool ZipPieces { get; set; }
 
+        /// <summary>Користувач закрив підказку «Як склеїти» на сторінці склейки.</summary>
+        public bool MergeHintDismissed { get; set; }
+
 
         /// <summary>Останню склейку: файли/архіви, з яких її зроблено, та куди збережено результат.</summary>
         public List<string> LastMergeSources { get; set; } = new();

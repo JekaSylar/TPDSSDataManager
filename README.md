@@ -13,7 +13,7 @@ pl_srv.accdb ──Split──► pl_srv_01.accdb … pl_srv_20.accdb ──► 
 
 1. **Split.** Open the master database in «Розбивка», tick the departments and press «Розбити на файли». The app creates one `pl_srv_NN.accdb` per department. Keep the master database unchanged: the merge needs it.
 2. **Fill in.** Each department fills in its own file and sends it back. Archives are fine, and the file does not have to be renamed.
-3. **Check.** In «Склейка», drop the folder, files or archives into the window. Every file is analysed and marked OK, Увага (warning), Помилка (error) or Пропуск (skipped). Double-click a file to see exactly what the department changed.
+3. **Check.** In «Склейка», drop the folder, files or archives into the window. Every file is analysed and marked OK, Увага (warning), Помилка (error) or Пропуск (skipped). Press «Зміни» (the eye button) in a file row to see exactly what the department changed.
 4. **Merge.** Press «Склеїти». The result is verified automatically and a report is saved next to it.
 
 ## Features
@@ -33,7 +33,7 @@ pl_srv.accdb ──Split──► pl_srv_01.accdb … pl_srv_20.accdb ──► 
     - deleted columns, and deleted or new rows;
     - files with no changes;
   - shows which departments have not sent their file yet. The list can be copied to the clipboard.
-- **Change review.** Double-click a file (or right-click → «Переглянути зміни») to open a «було → стало» table of every changed value: row, field, old value and new value. The table has search and a field filter. Service fields changed by the form itself (`update_date` etc.) are hidden by default.
+- **Change review.** Press «Зміни» in a file row (double-click and right-click → «Переглянути зміни» also work) to open a «було → стало» table of every changed value: row, field, old value and new value. The table has search and a field filter. Service fields changed by the form itself (`update_date` etc.) are hidden by default.
 - **Export to Excel.** «Зміни в Excel…» saves the changes of all files into an `.xlsx` workbook for management or control. It has two sheets: a per-department summary and the full change list, with filters and a frozen header. No Excel or extra libraries are needed to create it.
 - **Corrected files after a merge.** If a department sends a corrected file after the merge:
   - drop it into the list, and the older file of the same department is skipped automatically. Alternatively, right-click the old file → «Замінити на виправлений файл…»;

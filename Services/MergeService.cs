@@ -19,6 +19,15 @@ namespace TPDSSDataManager.Services
         public string Message => Problems.Count > 0 ? Problems[0] : Notes.Count > 0 ? Notes[0] : "Готовий до склейки";
         public string Details => string.Join(Environment.NewLine, Problems.Concat(Notes));
         public int ChangedTotal { get; set; }
+        /// <summary>Скільки різних ССП у файлі. Файл управління містить один (рідко два) ССП, повна база — десятки.</summary>
+        public int UnitCount { get; set; }
+        public int TotalRows { get; set; }
+        /// <summary>Рядки, яких немає у вихідній базі або в яких інші ССП/СП, — ознака не тієї вихідної бази.</summary>
+        public int ForeignRows { get; set; }
+        public int CheckedRows { get; set; }
+        public bool MostlyForeign => ForeignRows >= 5 && ForeignRows * 2 > CheckedRows;
+        /// <summary>Повна база (вихідна чи склеєна), а не файл управління — розпізнається за вмістом, не за назвою.</summary>
+        public bool LooksLikeFullBase => UnitCount > MergeService.MaxUnitsPerPiece;
     }
 
     public class AnalysisResult
@@ -27,6 +36,18 @@ namespace TPDSSDataManager.Services
         public List<CoverageItem> Coverage { get; } = new();
         public Dictionary<string, int> OriginalRows { get; } = new();
         public bool CanMerge => Pieces.Any(p => p.Include);
+
+        /// <summary>
+        /// Якщо вихідну базу не обрано, а серед доданих файлів є повна база — це, найімовірніше, вона
+        /// (назва файлу може бути будь-якою).
+        /// </summary>
+        public PieceItem? OriginalCandidate { get; set; }
+
+        /// <summary>
+        /// Не null, якщо файли управлінь помітно не збігаються з обраною вихідною базою
+        /// (обрано базу іншого місяця чи взагалі іншу).
+        /// </summary>
+        public string? OriginalMismatch { get; set; }
     }
 
     public class MergeOutcome
@@ -71,6 +92,12 @@ namespace TPDSSDataManager.Services
             }
             finally { db.Close(); }
         }
+
+        /// <summary>
+        /// Файл управління містить один ССП (у старих версіях через збіг номерів траплялося два).
+        /// Більше — це вже повна база, а не файл управління.
+        /// </summary>
+        public const int MaxUnitsPerPiece = 3;
 
         private static string NormSsp(string s) => s == Dao.LegacySspName ? Dao.ActualSspName : s;
 
@@ -217,6 +244,26 @@ namespace TPDSSDataManager.Services
                 foreach (var a in result.Pieces)
                     if (a.Status == PieceStatus.Error) a.Include = false;
 
+                if (orig != null)
+                {
+                    // Один «чужий» файл — проблема файлу. Якщо ж не збігається більшість — найімовірніше,
+                    // обрано не ту вихідну базу (наприклад, минулого місяця).
+                    var valid = result.Pieces.Where(a => a.Status != PieceStatus.Error && a.CheckedRows > 0).ToList();
+                    int foreignFiles = valid.Count(a => a.MostlyForeign);
+                    int foreignRows = valid.Sum(a => a.ForeignRows), checkedRows = valid.Sum(a => a.CheckedRows);
+                    if (valid.Count > 0 && (foreignFiles * 2 > valid.Count || (foreignRows >= 20 && foreignRows * 5 > checkedRows)))
+                        result.OriginalMismatch =
+                            $"Файли управлінь не збігаються з обраною вихідною базою: {foreignRows} з {checkedRows} рядків " +
+                            (foreignFiles > 0 ? $"(у {foreignFiles} з {valid.Count} файлів) " : "") +
+                            "відсутні в ній або належать іншим підрозділам. Ймовірно, обрано не ту базу — " +
+                            "потрібна саме та, з якої робили розбивку для цих файлів.";
+                }
+
+                if (originalPath == null)
+                    result.OriginalCandidate = result.Pieces.Where(a => a.LooksLikeFullBase)
+                        .OrderByDescending(a => a.TotalRows).ThenBy(a => a.Item.FileTime)
+                        .Select(a => a.Item).FirstOrDefault();
+
                 progress?.Report((100, "Аналіз завершено"));
                 return result;
             }
@@ -285,15 +332,21 @@ namespace TPDSSDataManager.Services
                 var commonComplex = o.ComplexFields.Where(f => p.ComplexFields.Contains(f, StringComparer.OrdinalIgnoreCase)).ToList();
                 int sspIdx = o.IndexOf(Dao.SspField);
 
-                int changed = 0, added = 0, moved = 0;
+                int changed = 0, added = 0, moved = 0, foreign = 0;
+                int spIdx = o.IndexOf(Dao.SpField);
                 foreach (var (id, prow) in p.Rows)
                 {
-                    if (!o.Rows.TryGetValue(id, out var orow)) { added++; continue; }
+                    if (!o.Rows.TryGetValue(id, out var orow)) { added++; foreign++; continue; }
                     bool diff = common.Any(c => orow[c.o] != prow[c.p]) ||
                                 commonComplex.Any(f => o.GetComplex(f, id) != p.GetComplex(f, id));
                     if (diff) changed++;
-                    if (sspIdx >= 0 && NormSsp(orow[sspIdx]) != NormSsp(p.Get(id, Dao.SspField))) moved++;
+                    bool sspDiff = sspIdx >= 0 && NormSsp(orow[sspIdx]) != NormSsp(p.Get(id, Dao.SspField));
+                    if (sspDiff) moved++;
+                    // Управління не змінюють назви ССП/СП, тож розбіжність тут означає, що рядок з іншої версії бази
+                    if (sspDiff || (spIdx >= 0 && p.IndexOf(Dao.SpField) >= 0 && orow[spIdx] != p.Get(id, Dao.SpField))) foreign++;
                 }
+                a.ForeignRows += foreign;
+                a.CheckedRows += p.Rows.Count;
                 a.ChangedTotal += changed;
                 changedParts.Add(changed.ToString());
 
@@ -317,9 +370,24 @@ namespace TPDSSDataManager.Services
 
             if (a.Status == PieceStatus.Error) return;
             if (totalRows == 0) { Fail(a, "Файл не містить жодного рядка"); return; }
-            if (units.Count > 3) Warn(a, $"Файл містить {units.Count} ССП — можливо, це повна база, а не файл управління");
+            a.UnitCount = units.Count;
+            a.TotalRows = totalRows;
+            if (a.LooksLikeFullBase)
+            {
+                // Повна база захопила б усі рядки й витіснила справжні файли управлінь — не склеюємо її
+                Fail(a, orig != null && a.ChangedTotal == 0
+                    ? $"Це копія вихідної бази ({units.Count} підрозділів, змін немає), а не файл управління"
+                    : $"Файл містить {units.Count} підрозділів — це повна база (вихідна чи склеєна), а не файл управління");
+                return;
+            }
+            if (a.MostlyForeign)
+            {
+                if (a.Status == PieceStatus.Ok) a.Status = PieceStatus.Warning;
+                a.Problems.Insert(0, $"{a.ForeignRows} з {a.CheckedRows} рядків не збігаються з вихідною базою — " +
+                                     "схоже, файл зроблено з іншої бази (іншого місяця?)");
+            }
             if (orig != null && a.ChangedTotal == 0) Warn(a, "Змін не виявлено — можливо, управління надіслало незаповнений файл");
-            if (orig != null && a.ChangedTotal > 0) a.Notes.Add($"Змінено рядків: {a.ChangedTotal} (подвійний клік — переглянути зміни)");
+            if (orig != null && a.ChangedTotal > 0) a.Notes.Add($"Змінено рядків: {a.ChangedTotal} — кнопка «Зміни»");
         }
 
         // ------------------------------------------------------------------ ПЕРЕГЛЯД ЗМІН
@@ -499,12 +567,26 @@ namespace TPDSSDataManager.Services
             if (File.Exists(resultPath) && IsLocked(resultPath))
                 throw new InvalidOperationException($"Файл {Path.GetFileName(resultPath)} відкритий в іншій програмі (Access?). Закрийте його та повторіть склейку.");
 
+            // Файли управлінь можуть називатися як завгодно і лежати будь-де (мережа, OneDrive, довгі шляхи,
+            // символи «;» чи «'» у назві). Щоб це не заважало приєднанню таблиць, склеюємо з їхніх копій
+            // з простими іменами у тимчасовій папці.
+            string linkDir = Path.Combine(InputFiles.TempRoot, "merge_" + Guid.NewGuid().ToString("N")[..8]);
             DBEngine? engine = Dao.CreateEngine();
             try
             {
                 progress.Report((0, "Читання файлів..."));
                 var orig = GetSnapshots(engine, originalPath, ct);
                 var pieceSnaps = pieces.ToDictionary(p => p, p => GetSnapshots(engine, p.FilePath, ct));
+
+                Directory.CreateDirectory(linkDir);
+                var linkPaths = new Dictionary<PieceItem, string>();
+                for (int i = 0; i < pieces.Count; i++)
+                {
+                    string copy = Path.Combine(linkDir, $"piece_{i + 1}.accdb");
+                    File.Copy(pieces[i].FilePath, copy, true);
+                    File.SetAttributes(copy, FileAttributes.Normal);
+                    linkPaths[pieces[i]] = copy;
+                }
 
                 progress.Report((2, "Копіювання вихідної бази..."));
                 File.Copy(originalPath, workPath, true);
@@ -527,7 +609,7 @@ namespace TPDSSDataManager.Services
                             if (!orig[t].Exists || !pieceSnaps[piece][t].Exists || pieceSnaps[piece][t].Rows.Count == 0) continue;
                             try
                             {
-                                ApplyPiece(db, t, piece.FilePath, orig[t], pieceSnaps[piece][t], outcome, ct);
+                                ApplyPiece(db, t, linkPaths[piece], orig[t], pieceSnaps[piece][t], outcome, ct);
                             }
                             catch (OperationCanceledException) { throw; }
                             catch (Exception ex)
@@ -580,6 +662,7 @@ namespace TPDSSDataManager.Services
             {
                 if (engine != null) Dao.ReleaseAll(engine);
                 if (!success) { try { File.Delete(workPath); } catch { } }
+                try { if (Directory.Exists(linkDir)) Directory.Delete(linkDir, true); } catch { }
             }
         }
 

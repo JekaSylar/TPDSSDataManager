@@ -54,6 +54,8 @@ namespace TPDSSDataManager
 
             if (_settings.OriginalPath != null && File.Exists(_settings.OriginalPath))
                 SetOriginal(_settings.OriginalPath, analyze: false);
+            UpdateOriginalCard();
+            MergeHint.Visibility = _settings.MergeHintDismissed ? Visibility.Collapsed : Visibility.Visible;
 
             UpdateRestoreLink();
 
@@ -133,7 +135,8 @@ namespace TPDSSDataManager
             BtnClearFiles.IsEnabled = idle && _pieces.Count > 0;
             GridPieces.IsEnabled = idle;
             PageMerge.AllowDrop = idle;
-            BtnRunMerge.IsEnabled = idle && _originalPath != null && _analysis != null && _analysis.CanMerge;
+            // Без вихідної бази кнопка теж активна: натискання підкаже, що її треба обрати, і відкриє вибір файлу
+            BtnRunMerge.IsEnabled = idle && _analysis != null && _analysis.CanMerge;
             BtnExportExcel.IsEnabled = idle && _analysis != null && _analysis.CanMerge;
             BtnRestoreSession.IsEnabled = idle;
             BtnSideUpdate.IsEnabled = idle;
@@ -279,18 +282,54 @@ namespace TPDSSDataManager
         private void SetOriginal(string path, bool analyze)
         {
             _originalPath = path;
-            TxtOriginalPath.Text = path;
             _settings.OriginalPath = path;
+            _analysis = null; // результат перевірки щодо попередньої бази вже не актуальний
+            UpdateOriginalCard();
             if (analyze) _ = RunAnalysisAsync();
             UpdateButtons();
         }
 
-        private void BtnSelectOriginal_Click(object sender, RoutedEventArgs e)
+        /// <summary>
+        /// Блок «1. Вихідна база»: жовтий — базу не обрано, червоний — файли управлінь з нею не збігаються.
+        /// </summary>
+        private void UpdateOriginalCard()
+        {
+            string? path = _originalPath;
+            string? mismatch = path != null ? _analysis?.OriginalMismatch : null;
+            string? level = path == null ? "Warning" : mismatch != null ? "Danger" : null;
+
+            TxtOriginalPath.Text = path == null
+                ? "Не обрано. Натисніть «Обрати…» і вкажіть повну базу, яку розбивали (назва файлу може бути будь-якою). " +
+                  "Або просто додайте її разом з файлами управлінь — програма розпізнає її сама."
+                : $"{path}   ·   файл від {File.GetLastWriteTime(path):dd.MM.yyyy HH:mm}" + (mismatch != null ? "\n⚠ " + mismatch : "");
+            TxtOriginalPath.Foreground = (System.Windows.Media.Brush)FindResource(level != null ? level + "Brush" : "MutedBrush");
+            CardOriginal.Background = (System.Windows.Media.Brush)FindResource(level != null ? level + "SoftBrush" : "SurfaceBrush");
+            CardOriginal.BorderBrush = (System.Windows.Media.Brush)FindResource(level != null ? level + "Brush" : "BorderBrush");
+            BtnSelectOriginal.Style = (Style)FindResource(level != null ? "PrimaryButton" : "BaseButton");
+        }
+
+        private void BtnSelectOriginal_Click(object sender, RoutedEventArgs e) => SelectOriginal();
+
+        private void BtnHideMergeHint_Click(object sender, RoutedEventArgs e)
+        {
+            MergeHint.Visibility = Visibility.Collapsed;
+            _settings.MergeHintDismissed = true;
+            _settings.Save();
+        }
+
+        private bool SelectOriginal()
         {
             var dlg = new OpenFileDialog { Filter = "База Access (*.accdb)|*.accdb", Title = "Оберіть вихідну базу (ту, яку розбивали)" };
-            if (_originalPath != null) dlg.InitialDirectory = Path.GetDirectoryName(_originalPath);
-            if (dlg.ShowDialog(this) != true) return;
+            string? dir = _originalPath != null ? Path.GetDirectoryName(_originalPath) : _settings.PiecesDir;
+            if (dir != null && Directory.Exists(dir)) dlg.InitialDirectory = dir;
+            if (dlg.ShowDialog(this) != true) return false;
+
+            // Якщо цей файл уже є в списку файлів управлінь — прибираємо його звідти
+            var same = _pieces.FirstOrDefault(p => Path.GetFullPath(p.FilePath).Equals(Path.GetFullPath(dlg.FileName), StringComparison.OrdinalIgnoreCase));
+            if (same != null) _pieces.Remove(same);
+            RefreshPiecesView();
             SetOriginal(dlg.FileName, analyze: true);
+            return true;
         }
 
         private async void BtnAddFiles_Click(object sender, RoutedEventArgs e)
@@ -385,6 +424,7 @@ namespace TPDSSDataManager
             {
                 _analysis = null;
                 _sessionRestored = false;
+                UpdateOriginalCard();
                 UpdateRestoreLink();
                 ListCoverage.ItemsSource = null;
                 BtnCopyMissing.Visibility = Visibility.Collapsed;
@@ -440,6 +480,11 @@ namespace TPDSSDataManager
             var source = e.OriginalSource as DependencyObject;
             if (FindParent<CheckBox>(source) != null) return;
             if (FindParent<DataGridRow>(source) is { Item: PieceItem p }) await OpenReviewAsync(p);
+        }
+
+        private async void BtnReviewPiece_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement { DataContext: PieceItem p }) await OpenReviewAsync(p);
         }
 
         private async void MenuReviewPiece_Click(object sender, RoutedEventArgs e)
@@ -586,6 +631,7 @@ namespace TPDSSDataManager
                 if (cts.IsCancellationRequested) return;
                 ApplyAnalysis(result);
                 EndOperation("Перевірку файлів завершено");
+                OfferOriginalCandidate(result);
             }
             catch (OperationCanceledException)
             {
@@ -598,9 +644,29 @@ namespace TPDSSDataManager
             }
         }
 
+        private readonly HashSet<string> _declinedOriginals = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Вихідну базу не обрано, а серед доданих файлів є повна база (за вмістом, не за назвою) —
+        /// пропонуємо використати її як вихідну.
+        /// </summary>
+        private void OfferOriginalCandidate(AnalysisResult result)
+        {
+            if (_originalPath != null || result.OriginalCandidate is not { } c || !_declinedOriginals.Add(c.FilePath)) return;
+            var a = result.Pieces.First(p => p.Item == c);
+            if (MessageBox.Show($"Файл «{c.DisplayName}» містить {a.UnitCount} підрозділів — схоже, це вихідна база (та, яку розбивали), " +
+                                "а не файл управління.\n\nВикористати його як вихідну базу для склейки?",
+                    "Знайдено вихідну базу", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
+            _pieces.Remove(c);
+            RefreshPiecesView();
+            SetOriginal(c.FilePath, analyze: true);
+        }
+
         private void ApplyAnalysis(AnalysisResult result)
         {
             _analysis = result;
+            UpdateOriginalCard();
             foreach (var a in result.Pieces)
             {
                 var item = a.Item;
@@ -628,7 +694,8 @@ namespace TPDSSDataManager
 
             string summary;
             string brush = "TextBrush";
-            if (_originalPath == null) { summary = "Оберіть вихідну базу (ту, яку розбивали)"; brush = "WarningBrush"; }
+            if (_originalPath == null) { summary = "Файли перевірено. Щоб склеїти, оберіть вихідну базу (блок «1. Вихідна база» вгорі)"; brush = "WarningBrush"; }
+            else if (result.OriginalMismatch != null) { summary = "⚠ Схоже, обрано не ту вихідну базу — див. блок «1. Вихідна база» вгорі"; brush = "DangerBrush"; }
             else if (included == 0) { summary = "Немає файлів для склейки"; brush = "DangerBrush"; }
             else
             {
@@ -636,7 +703,7 @@ namespace TPDSSDataManager
                 if (skipped > 0) summary += $", пропущено: {skipped}";
                 if (warnings > 0) { summary += $", із зауваженнями: {warnings} (наведіть мишу на рядок)"; brush = "WarningBrush"; }
                 if (missing.Count > 0) summary += $". Не надіслали: {missing.Count} (див. список праворуч)";
-                summary += ". Подвійний клік по файлу — переглянути зміни";
+                summary += ". Що змінило управління — кнопка «Зміни» в рядку файлу";
             }
             TxtMergeSummary.Text = summary;
             TxtMergeSummary.Foreground = (System.Windows.Media.Brush)FindResource(brush);
@@ -647,7 +714,22 @@ namespace TPDSSDataManager
 
         private async void BtnRunMerge_Click(object sender, RoutedEventArgs e)
         {
-            if (_originalPath == null || _analysis == null || !_analysis.CanMerge) return;
+            if (_analysis == null || !_analysis.CanMerge) return;
+            if (_originalPath == null)
+            {
+                // Розбивати й склеювати може різна людина на різних ПК — тоді вихідна база тут ще не відома
+                MessageBox.Show("Для склейки потрібна вихідна база — повна база, яку розбивали на файли для управлінь " +
+                                "(її надсилає той, хто робив розбивку; назва файлу може бути будь-якою).\n\n" +
+                                "Зараз відкриється вікно вибору файлу. Після вибору програма перевірить файли, і можна буде склеїти.",
+                    "Оберіть вихідну базу", MessageBoxButton.OK, MessageBoxImage.Information);
+                SelectOriginal();
+                return;
+            }
+            if (_analysis.OriginalMismatch != null &&
+                MessageBox.Show(_analysis.OriginalMismatch + "\n\nЯкщо склеїти з нею, рядки управлінь, які не надіслали файл, довідники та інші таблиці " +
+                                "буде взято з цієї (іншої) версії бази.\n\nВсе одно склеїти?",
+                    "Не та вихідна база?", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                return;
             var included = _pieces.Where(p => p.IsIncluded).ToList();
 
             var missing = _analysis.Coverage.Where(c => c.IsMissing).ToList();
