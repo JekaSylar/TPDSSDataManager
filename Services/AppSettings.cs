@@ -16,6 +16,12 @@ namespace TPDSSDataManager.Services
         public bool CompactPieces { get; set; } = true;
         public bool ZipPieces { get; set; }
 
+
+        /// <summary>Останню склейку: файли/архіви, з яких її зроблено, та куди збережено результат.</summary>
+        public List<string> LastMergeSources { get; set; } = new();
+        public string? LastResultPath { get; set; }
+        public DateTime? LastMergeTime { get; set; }
+
         /// <summary>Адреса update.json; якщо не задано — використовується AppInfo.DefaultUpdateUrl.</summary>
         public string? UpdateUrl { get; set; }
         public bool CheckUpdatesOnStart { get; set; } = true;

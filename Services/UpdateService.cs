@@ -18,6 +18,12 @@ namespace TPDSSDataManager.Services
         public Version? ParsedVersion => System.Version.TryParse(Version, out var v) ? v : null;
     }
 
+    /// <summary>Сервер оновлень недоступний або віддав не update.json — не помилка програми.</summary>
+    public class UpdateUnavailableException : Exception
+    {
+        public UpdateUnavailableException(string message, Exception? inner = null) : base(message, inner) { }
+    }
+
     /// <summary>
     /// Оновлення «по повітрю»: читає update.json з хостингу, порівнює версію,
     /// завантажує інсталятор, перевіряє контрольну суму SHA-256 і запускає тихе встановлення.
@@ -36,7 +42,11 @@ namespace TPDSSDataManager.Services
 
         public UpdateService(string? url) => Url = (url ?? "").Trim();
 
-        /// <summary>Повертає опис нової версії або null, якщо встановлено актуальну.</summary>
+        /// <summary>
+        /// Повертає опис нової версії або null, якщо встановлено актуальну.
+        /// Якщо сервер не відповідає чи віддає не те, кидає <see cref="UpdateUnavailableException"/> —
+        /// програма просто працює далі без оновлення.
+        /// </summary>
         public async Task<UpdateManifest?> CheckAsync(CancellationToken ct = default)
         {
             if (!IsConfigured) throw new InvalidOperationException("Адресу сервера оновлень не налаштовано.");
@@ -45,10 +55,28 @@ namespace TPDSSDataManager.Services
             string url = Url + (Url.Contains('?') ? "&" : "?") + "t=" + DateTime.UtcNow.Ticks;
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromSeconds(15));
-            string json = await Http.GetStringAsync(url, cts.Token);
+            string json;
+            try
+            {
+                json = await Http.GetStringAsync(url, cts.Token);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                throw new UpdateUnavailableException("сервер оновлень не відповідає");
+            }
+            catch (HttpRequestException ex)
+            {
+                throw new UpdateUnavailableException("сервер оновлень недоступний" + (ex.StatusCode != null ? $" (код {(int)ex.StatusCode})" : ""), ex);
+            }
 
-            var manifest = JsonSerializer.Deserialize<UpdateManifest>(json)
-                           ?? throw new InvalidDataException("Порожній файл update.json.");
+            // Сервер на неіснуючі файли повертає порожню HTML-сторінку з кодом 200
+            if (!json.TrimStart().StartsWith('{'))
+                throw new UpdateUnavailableException("на сервері ще немає файлу update.json");
+
+            UpdateManifest? manifest;
+            try { manifest = JsonSerializer.Deserialize<UpdateManifest>(json); }
+            catch (JsonException ex) { throw new UpdateUnavailableException("файл update.json пошкоджено", ex); }
+            if (manifest == null) throw new UpdateUnavailableException("порожній файл update.json");
             var remote = manifest.ParsedVersion ?? throw new InvalidDataException($"Невірний номер версії в update.json: «{manifest.Version}».");
             if (string.IsNullOrWhiteSpace(manifest.Url)) throw new InvalidDataException("В update.json не вказано посилання на інсталятор (url).");
 
@@ -87,6 +115,16 @@ namespace TPDSSDataManager.Services
                     progress.Report((pct, $"Завантаження оновлення {manifest.Version}: {done / 1048576.0:0.0} МБ" +
                                           (total > 0 ? $" з {total.Value / 1048576.0:0.0} МБ" : "")));
                 }
+            }
+
+            // Захист від порожньої HTML-сторінки замість інсталятора: exe починається з «MZ»
+            bool isExe;
+            await using (var fs = File.OpenRead(target))
+                isExe = fs.Length > 1024 && fs.ReadByte() == 'M' && fs.ReadByte() == 'Z';
+            if (!isExe)
+            {
+                try { File.Delete(target); } catch { }
+                throw new InvalidDataException($"Сервер повернув не інсталятор. Перевірте, що файл {Path.GetFileName(fileUri.LocalPath)} лежить поруч з update.json.");
             }
 
             if (!string.IsNullOrWhiteSpace(manifest.Sha256))

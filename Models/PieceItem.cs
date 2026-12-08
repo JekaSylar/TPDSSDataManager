@@ -15,6 +15,9 @@ namespace TPDSSDataManager.Models
         /// <summary>Архів, з якого розпаковано файл (або null).</summary>
         public string? ArchiveName { get; init; }
 
+        /// <summary>Що саме додав користувач: сам файл .accdb або архів, з якого його розпаковано.</summary>
+        public string SourcePath { get; init; } = "";
+
         public string FileName => Path.GetFileName(FilePath);
         public string DisplayName => ArchiveName == null ? FileName : $"{FileName}  ← {ArchiveName}";
         public DateTime FileTime => File.Exists(FilePath) ? File.GetLastWriteTime(FilePath) : DateTime.MinValue;
@@ -49,7 +52,6 @@ namespace TPDSSDataManager.Models
 
         private string _details = "";
         public string Details { get => _details; set => Set(ref _details, value); }
-
         public event PropertyChangedEventHandler? PropertyChanged;
         protected void OnPropertyChanged([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 

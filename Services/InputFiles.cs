@@ -12,7 +12,8 @@ namespace TPDSSDataManager.Services
         private static readonly string[] ArchiveExt = { ".zip", ".rar", ".7z" };
         private static readonly string TempRoot = Path.Combine(Path.GetTempPath(), "TPDSSDataManager", Environment.ProcessId.ToString());
 
-        public record Found(string Path, string? ArchiveName);
+        /// <param name="SourcePath">Файл .accdb або архів, який додав користувач (для відновлення списку).</param>
+        public record Found(string Path, string? ArchiveName, string SourcePath);
 
         public static bool IsSupported(string path)
         {
@@ -44,7 +45,7 @@ namespace TPDSSDataManager.Services
             string ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
             if (ext == ".accdb")
             {
-                files.Add(new Found(path, null));
+                files.Add(new Found(path, null, path));
                 return;
             }
             if (!ArchiveExt.Contains(ext)) return;
@@ -56,7 +57,7 @@ namespace TPDSSDataManager.Services
                 ArchiveFactory.WriteToDirectory(path, dir, new ExtractionOptions { ExtractFullPath = true, Overwrite = true, PreserveFileTime = true });
                 var inside = Directory.EnumerateFiles(dir, "*.accdb", SearchOption.AllDirectories).OrderBy(f => f).ToList();
                 if (inside.Count == 0) errors.Add($"{System.IO.Path.GetFileName(path)}: в архіві немає файлів .accdb");
-                foreach (var f in inside) files.Add(new Found(f, System.IO.Path.GetFileName(path)));
+                foreach (var f in inside) files.Add(new Found(f, System.IO.Path.GetFileName(path), System.IO.Path.GetFullPath(path)));
             }
             catch (Exception ex)
             {

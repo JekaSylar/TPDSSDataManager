@@ -319,7 +319,153 @@ namespace TPDSSDataManager.Services
             if (totalRows == 0) { Fail(a, "Файл не містить жодного рядка"); return; }
             if (units.Count > 3) Warn(a, $"Файл містить {units.Count} ССП — можливо, це повна база, а не файл управління");
             if (orig != null && a.ChangedTotal == 0) Warn(a, "Змін не виявлено — можливо, управління надіслало незаповнений файл");
-            if (orig != null && a.ChangedTotal > 0) a.Notes.Add($"Змінено рядків: {a.ChangedTotal}");
+            if (orig != null && a.ChangedTotal > 0) a.Notes.Add($"Змінено рядків: {a.ChangedTotal} (подвійний клік — переглянути зміни)");
+        }
+
+        // ------------------------------------------------------------------ ПЕРЕГЛЯД ЗМІН
+
+        /// <summary>
+        /// Детальний перелік змін «було → стало» для вказаних файлів.
+        /// Використовує ті самі знімки, що й аналіз, тому після аналізу працює майже миттєво.
+        /// </summary>
+        public async Task<ReviewResult> ReviewAsync(string? originalPath, IReadOnlyList<PieceItem> pieces, CancellationToken ct)
+        {
+            await _lock.WaitAsync(ct);
+            try
+            {
+                return await Task.Run(() => Review(originalPath, pieces, ct), ct);
+            }
+            finally { _lock.Release(); }
+        }
+
+        private ReviewResult Review(string? originalPath, IReadOnlyList<PieceItem> pieces, CancellationToken ct)
+        {
+            var result = new ReviewResult();
+            DBEngine engine = Dao.CreateEngine();
+            try
+            {
+                var orig = originalPath != null ? GetSnapshots(engine, originalPath, ct) : null;
+                var summary = new Dictionary<string, SspSummary>();
+                var files = new Dictionary<string, SortedSet<string>>();
+                SspSummary Sum(string ssp)
+                {
+                    if (!summary.TryGetValue(ssp, out var s)) summary[ssp] = s = new SspSummary { Ssp = ssp };
+                    return s;
+                }
+
+                foreach (var piece in pieces)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var ps = GetSnapshots(engine, piece.FilePath, ct);
+                    foreach (var t in Dao.DataTables)
+                    {
+                        var p = ps[t];
+                        if (!p.Exists) continue;
+                        var changedIds = new HashSet<int>();
+                        if (orig != null && orig[t].Exists)
+                            foreach (var c in DiffTable(piece.FileName, t, orig[t], p))
+                            {
+                                result.Changes.Add(c);
+                                if (c.Kind != KindDeleted) changedIds.Add(c.Id);
+                            }
+
+                        foreach (var id in p.Rows.Keys)
+                        {
+                            string ssp = SspOf(p, id);
+                            var s = Sum(ssp);
+                            s.Sent = true;
+                            if (!files.TryGetValue(ssp, out var set)) files[ssp] = set = new SortedSet<string>(NaturalComparer.Instance);
+                            set.Add(piece.FileName);
+                            if (changedIds.Contains(id)) s.ChangedRows++;
+                        }
+                    }
+                }
+
+                // ССП з вихідної бази, від яких файлу немає
+                if (orig != null)
+                    foreach (var t in Dao.DataTables)
+                    {
+                        if (!orig[t].Exists) continue;
+                        foreach (var id in orig[t].Rows.Keys) Sum(SspOf(orig[t], id));
+                    }
+
+                foreach (var (ssp, s) in summary)
+                    if (files.TryGetValue(ssp, out var f)) s.Files = string.Join(", ", f);
+                result.Summary.AddRange(summary.Values.OrderBy(s => s.Ssp, NaturalComparer.Instance));
+                result.Changes.Sort((a, b) => CompareRows(a.Ssp, a.Sp, a.Table, a.Id, b.Ssp, b.Sp, b.Table, b.Id));
+                return result;
+            }
+            finally { Dao.ReleaseAll(engine); }
+        }
+
+        public const string KindChanged = "Змінено";
+        public const string KindAdded = "Новий рядок";
+        public const string KindDeleted = "Видалено";
+
+        private static int CompareRows(string sspA, string spA, string tA, int idA, string sspB, string spB, string tB, int idB)
+        {
+            int c = NaturalComparer.Instance.Compare(sspA, sspB);
+            if (c == 0) c = string.Compare(spA, spB, StringComparison.CurrentCulture);
+            if (c == 0) c = Array.IndexOf(Dao.DataTables, tA).CompareTo(Array.IndexOf(Dao.DataTables, tB));
+            if (c == 0) c = idA.CompareTo(idB);
+            return c;
+        }
+
+        private static string SspOf(TableSnapshot t, int id)
+        {
+            string ssp = NormSsp(t.Get(id, Dao.SspField));
+            return ssp.Length == 0 ? "(без ССП)" : ssp;
+        }
+
+        /// <summary>Коротка назва рядка для людини: найменування ПС або назва ДСС.</summary>
+        private static string RowName(TableSnapshot t, int id)
+        {
+            foreach (var f in new[] { "Найменування ПС", "Назва ДСС", "Результат", "Код ПС" })
+            {
+                string v = t.Get(id, f);
+                if (v.Length > 0) return v;
+            }
+            return "";
+        }
+
+        private static IEnumerable<ChangeRecord> DiffTable(string file, string table, TableSnapshot o, TableSnapshot p)
+        {
+            var common = o.ScalarFields.Where(f => !f.Equals(Dao.PkField, StringComparison.OrdinalIgnoreCase) && p.IndexOf(f) >= 0)
+                .Select(f => (Name: f, O: o.IndexOf(f), P: p.IndexOf(f))).ToList();
+            var commonComplex = o.ComplexFields.Where(f => p.ComplexFields.Contains(f, StringComparer.OrdinalIgnoreCase)).ToList();
+
+            ChangeRecord Make(TableSnapshot src, int id, string kind, string field, string oldV, string newV) => new()
+            {
+                File = file, Table = table, Id = id, Kind = kind, Field = field, Old = oldV, New = newV,
+                Ssp = SspOf(src, id), Sp = src.Get(id, Dao.SpField), Name = RowName(src, id)
+            };
+
+            foreach (var (id, prow) in p.Rows)
+            {
+                if (!o.Rows.TryGetValue(id, out var orow))
+                {
+                    yield return Make(p, id, KindAdded, "", "", "");
+                    continue;
+                }
+                foreach (var c in common)
+                {
+                    string ov = orow[c.O], pv = prow[c.P];
+                    if (ov == pv) continue;
+                    if (c.Name.Equals(Dao.SspField, StringComparison.OrdinalIgnoreCase) && NormSsp(ov) == NormSsp(pv)) continue;
+                    yield return Make(p, id, KindChanged, c.Name, ov, pv);
+                }
+                foreach (var cf in commonComplex)
+                {
+                    string ov = o.GetComplex(cf, id), pv = p.GetComplex(cf, id);
+                    if (ov != pv) yield return Make(p, id, KindChanged, cf, ov, pv);
+                }
+            }
+
+            // Рядки, які управління видалило (є у вихідній базі для тих самих ССП/СП, але немає у файлі)
+            var pairs = new HashSet<string>(p.Rows.Keys.Select(id => NormSsp(p.Get(id, Dao.SspField)) + "|" + p.Get(id, Dao.SpField)));
+            foreach (var id in o.Rows.Keys)
+                if (!p.Rows.ContainsKey(id) && pairs.Contains(NormSsp(o.Get(id, Dao.SspField)) + "|" + o.Get(id, Dao.SpField)))
+                    yield return Make(o, id, KindDeleted, "", "", "");
         }
 
         // ------------------------------------------------------------------ СКЛЕЙКА
@@ -342,12 +488,18 @@ namespace TPDSSDataManager.Services
             var outcome = new MergeOutcome { ResultPath = resultPath };
             string resultDir = Path.GetDirectoryName(resultPath) ?? ".";
             var logger = new SimpleLogger(resultDir);
-            DBEngine engine = Dao.CreateEngine();
             bool success = false;
 
             if (Path.GetFullPath(resultPath).Equals(Path.GetFullPath(originalPath), StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Не можна зберігати результат поверх вихідної бази. Оберіть інше ім'я файлу.");
 
+            // Склеюємо в тимчасовий файл поруч і лише після успішної перевірки замінюємо ним результат.
+            // Так попередня склеєна база (при повторній склейці) не губиться, якщо щось піде не так.
+            string workPath = Path.Combine(resultDir, "~" + Path.GetFileNameWithoutExtension(resultPath) + ".склейка.accdb");
+            if (File.Exists(resultPath) && IsLocked(resultPath))
+                throw new InvalidOperationException($"Файл {Path.GetFileName(resultPath)} відкритий в іншій програмі (Access?). Закрийте його та повторіть склейку.");
+
+            DBEngine? engine = Dao.CreateEngine();
             try
             {
                 progress.Report((0, "Читання файлів..."));
@@ -355,10 +507,10 @@ namespace TPDSSDataManager.Services
                 var pieceSnaps = pieces.ToDictionary(p => p, p => GetSnapshots(engine, p.FilePath, ct));
 
                 progress.Report((2, "Копіювання вихідної бази..."));
-                File.Copy(originalPath, resultPath, true);
-                File.SetAttributes(resultPath, FileAttributes.Normal);
+                File.Copy(originalPath, workPath, true);
+                File.SetAttributes(workPath, FileAttributes.Normal);
 
-                Database db = Dao.OpenExclusive(engine, resultPath);
+                Database db = Dao.OpenExclusive(engine, workPath);
                 try
                 {
                     foreach (var t in Dao.DataTables)
@@ -392,7 +544,7 @@ namespace TPDSSDataManager.Services
                 progress.Report((88, "Перевірка результату..."));
                 var expected = BuildExpected(orig, pieces.Select(p => pieceSnaps[p]).ToList());
                 var mismatches = new List<string>();
-                Database dbr = Dao.OpenReadOnly(engine, resultPath);
+                Database dbr = Dao.OpenReadOnly(engine, workPath);
                 try
                 {
                     foreach (var t in Dao.DataTables)
@@ -404,6 +556,13 @@ namespace TPDSSDataManager.Services
                 }
                 finally { dbr.Close(); }
                 outcome.Mismatches = mismatches.Count;
+
+                // Знімаємо блокування DAO з робочого файлу й ставимо його на місце результату
+                ct.ThrowIfCancellationRequested();
+                Dao.ReleaseAll(engine);
+                engine = null;
+                progress.Report((96, "Збереження результату..."));
+                File.Move(workPath, resultPath, overwrite: true);
 
                 outcome.Duration = sw.Elapsed;
                 progress.Report((97, "Формування звіту..."));
@@ -419,9 +578,20 @@ namespace TPDSSDataManager.Services
             }
             finally
             {
-                Dao.ReleaseAll(engine);
-                if (!success) { try { File.Delete(resultPath); } catch { } }
+                if (engine != null) Dao.ReleaseAll(engine);
+                if (!success) { try { File.Delete(workPath); } catch { } }
             }
+        }
+
+        private static bool IsLocked(string path)
+        {
+            try
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                return false;
+            }
+            catch (IOException) { return true; }
+            catch (UnauthorizedAccessException) { return false; }
         }
 
         private static void ApplyPiece(Database db, string table, string piecePath, TableSnapshot o, TableSnapshot p, MergeOutcome outcome, CancellationToken ct)

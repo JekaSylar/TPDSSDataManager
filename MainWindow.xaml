@@ -9,6 +9,7 @@
         FontFamily="Segoe UI" FontSize="13"
         TextOptions.TextFormattingMode="Display"
         UseLayoutRounding="True"
+        Loaded="Window_Loaded"
         Closing="Window_Closing">
 
     <Grid>
@@ -31,6 +32,9 @@
                 <StackPanel DockPanel.Dock="Bottom" Margin="24,0,20,20">
                     <TextBlock Text="ГУС у Донецькій області" FontSize="11" Foreground="#64748B"/>
                     <TextBlock x:Name="TxtVersion" Text="v2.0.0" FontSize="11" Foreground="#64748B"/>
+                    <Button x:Name="BtnSideUpdate" Content="Перевірити оновлення" Style="{StaticResource LinkButton}" FontSize="11"
+                            Foreground="#94A3B8" HorizontalAlignment="Left" Margin="0,6,0,0" Click="BtnCheckUpdates_Click"
+                            ToolTip="Перевірити, чи є нова версія програми на сервері"/>
                 </StackPanel>
 
                 <StackPanel x:Name="NavPanel">
@@ -180,15 +184,17 @@
                                Text="Переносить зміни з файлів управлінь у копію вихідної бази. Структура, довідники та рядки управлінь, що не надіслали файл, залишаються такими, як були до розбивки."/>
                 </StackPanel>
 
-                <Border Grid.Row="1" Style="{StaticResource Card}" Padding="18,14">
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" x:Name="BtnSelectOriginal" Content="Обрати…" VerticalAlignment="Center" Click="BtnSelectOriginal_Click"/>
-                        <StackPanel Margin="0,0,16,0">
-                            <TextBlock Text="1. Вихідна база (та, яку розбивали)" Style="{StaticResource SectionTitle}" Margin="0,0,0,2"/>
-                            <TextBlock x:Name="TxtOriginalPath" Text="Не обрано — оберіть файл, з якого робили розбивку" Style="{StaticResource Hint}"/>
-                        </StackPanel>
-                    </DockPanel>
-                </Border>
+                <Grid Grid.Row="1">
+                    <Border Style="{StaticResource Card}" Padding="18,14">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" x:Name="BtnSelectOriginal" Content="Обрати…" VerticalAlignment="Center" Click="BtnSelectOriginal_Click"/>
+                            <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
+                                <TextBlock Text="1. Вихідна база (та, яку розбивали)" Style="{StaticResource SectionTitle}" Margin="0,0,0,2"/>
+                                <TextBlock x:Name="TxtOriginalPath" Text="Не обрано — оберіть файл, з якого робили розбивку" Style="{StaticResource Hint}"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                </Grid>
 
                 <Grid Grid.Row="2" Margin="0,14,0,0">
                     <Grid.ColumnDefinitions>
@@ -221,6 +227,9 @@
                                         <TextBlock Text="⬇" FontSize="34" HorizontalAlignment="Center" Foreground="#94A3B8"/>
                                         <TextBlock Text="Перетягніть файли або папку з файлами від управлінь" FontSize="14" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" Margin="0,6,0,0"/>
                                         <TextBlock Text="архіви будуть розпаковані автоматично" Style="{StaticResource Hint}" HorizontalAlignment="Center"/>
+                                        <Button x:Name="BtnRestoreSession" Style="{StaticResource LinkButton}" FontSize="13" HorizontalAlignment="Center"
+                                                Margin="0,18,0,0" Visibility="Collapsed" Click="BtnRestoreSession_Click"
+                                                ToolTip="Повернути у список файли, з яких зроблено останню склейку. Потім додайте виправлений файл — старий файл того ж управління буде пропущено автоматично."/>
                                     </StackPanel>
                                 </Border>
 
@@ -228,6 +237,7 @@
                                           CanUserResizeRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
                                           HorizontalGridLinesBrush="#EEF1F6" BorderThickness="0" Background="Transparent" RowBackground="White"
                                           SelectionMode="Extended" SelectionUnit="FullRow" RowHeight="44" KeyDown="GridPieces_KeyDown"
+                                          MouseDoubleClick="GridPieces_MouseDoubleClick"
                                           ColumnHeaderHeight="32" VerticalScrollBarVisibility="Auto">
                                     <DataGrid.Resources>
                                         <Style TargetType="DataGridColumnHeader">
@@ -276,6 +286,9 @@
                                     </DataGrid.Resources>
                                     <DataGrid.ContextMenu>
                                         <ContextMenu>
+                                            <MenuItem Header="Переглянути зміни та незаповнені рядки…" FontWeight="SemiBold" Click="MenuReviewPiece_Click"/>
+                                            <MenuItem Header="Замінити на виправлений файл…" Click="MenuReplacePiece_Click"/>
+                                            <Separator/>
                                             <MenuItem Header="Видалити зі списку" Click="MenuRemovePieces_Click"/>
                                             <MenuItem Header="Показати файл у папці" Click="MenuShowPiece_Click"/>
                                         </ContextMenu>
@@ -417,6 +430,9 @@
                     <DockPanel>
                         <Button DockPanel.Dock="Right" x:Name="BtnRunMerge" Content="Склеїти" Style="{StaticResource BigPrimaryButton}"
                                 MinWidth="200" IsEnabled="False" Click="BtnRunMerge_Click"/>
+                        <Button DockPanel.Dock="Right" x:Name="BtnExportExcel" Content="Зміни в Excel…" Margin="0,0,10,0" VerticalAlignment="Center"
+                                IsEnabled="False" Click="BtnExportExcel_Click"
+                                ToolTip="Вивантажити зміни «було → стало», незаповнені рядки та підсумок по управліннях у книгу Excel"/>
                         <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                             <TextBlock x:Name="TxtMergeSummary" Text="3. Додайте файли — програма перевірить їх перед склейкою" FontWeight="SemiBold" TextWrapping="Wrap"/>
                             <StackPanel x:Name="MergeResultLinks" Orientation="Horizontal" Margin="0,4,0,0" Visibility="Collapsed">
@@ -474,7 +490,7 @@
                                             </StackPanel>
                                         </DockPanel>
                                         <CheckBox x:Name="ChkAutoUpdate" Margin="0,10,0,0" Click="ChkAutoUpdate_Click"
-                                                  Content="Перевіряти наявність нової версії під час запуску"/>
+                                                  Content="Під час запуску перевіряти та автоматично встановлювати нову версію"/>
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
@@ -521,6 +537,24 @@
                             </TextBlock>
                             <TextBlock TextWrapping="Wrap" LineHeight="20" Margin="0,6,0,0">
                                 Праворуч видно, які управління ще не надіслали файл. Натисніть «Склеїти» та оберіть, куди зберегти результат.
+                            </TextBlock>
+                            <TextBlock TextWrapping="Wrap" LineHeight="20" Margin="0,6,0,0">
+                                <Run FontWeight="SemiBold">Перевірка змін.</Run> Двічі клацніть по файлу у списку (або правою кнопкою — «Переглянути зміни»),
+                                щоб побачити, що саме змінило управління: «було → стало» по кожному рядку, з пошуком і фільтром за полем.
+                                Кнопка «Зміни в Excel…» вивантажує зміни всіх файлів у книгу Excel для керівництва чи контролю.
+                            </TextBlock>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                        <StackPanel>
+                            <TextBlock Text="Управління надіслало виправлений файл після склейки" Style="{StaticResource SectionTitle}"/>
+                            <TextBlock TextWrapping="Wrap" LineHeight="20">
+                                Якщо програму не закривали — просто перетягніть виправлений файл у список: старий файл того ж управління буде
+                                пропущено автоматично (або правою кнопкою по старому файлу — «Замінити на виправлений файл…»). Якщо програму вже
+                                закривали — у порожньому списку натисніть «Відкрити файли останньої склейки», а потім додайте виправлений файл.
+                                Натисніть «Склеїти»: програма запропонує замінити попередню склеєну базу. Попередня база замінюється лише після
+                                успішної склейки, тож якщо щось піде не так, вона залишиться без змін.
                             </TextBlock>
                         </StackPanel>
                     </Border>

@@ -16,7 +16,7 @@
   Обов'язкове оновлення (користувач не зможе відмовитися).
 
 .PARAMETER Iscc
-  Шлях до ISCC.exe (Inno Setup 6). За замовчуванням шукається у стандартних папках.
+  Шлях до ISCC.exe (Inno Setup 7 або 6). За замовчуванням шукається у стандартних папках.
 #>
 param(
     [string]$Notes = "",
@@ -33,12 +33,15 @@ Write-Host "Версія: $version" -ForegroundColor Cyan
 
 if (-not $Iscc) {
     $Iscc = @(
+        "$env:ProgramFiles\Inno Setup 7\ISCC.exe",
+        "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe",
+        "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe",
         "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
         "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
         "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
     ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 }
-if (-not $Iscc -or -not (Test-Path $Iscc)) { throw "Не знайдено ISCC.exe (Inno Setup 6). Вкажіть шлях параметром -Iscc." }
+if (-not $Iscc -or -not (Test-Path $Iscc)) { throw "Не знайдено ISCC.exe (Inno Setup 7 або 6). Вкажіть шлях параметром -Iscc." }
 
 Write-Host "Збірка Release..." -ForegroundColor Cyan
 dotnet build (Join-Path $root "TPDSSDataManager.csproj") -c Release

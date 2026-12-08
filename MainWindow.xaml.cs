@@ -28,6 +28,7 @@ namespace TPDSSDataManager
         private AnalysisResult? _analysis;
         private CancellationTokenSource? _analysisCts;
         private MergeOutcome? _lastMerge;
+        private bool _sessionRestored;
 
         // Довга операція
         private CancellationTokenSource? _operationCts;
@@ -53,6 +54,8 @@ namespace TPDSSDataManager
 
             if (_settings.OriginalPath != null && File.Exists(_settings.OriginalPath))
                 SetOriginal(_settings.OriginalPath, analyze: false);
+
+            UpdateRestoreLink();
 
             NavSplit.IsChecked = true;
         }
@@ -131,6 +134,9 @@ namespace TPDSSDataManager
             GridPieces.IsEnabled = idle;
             PageMerge.AllowDrop = idle;
             BtnRunMerge.IsEnabled = idle && _originalPath != null && _analysis != null && _analysis.CanMerge;
+            BtnExportExcel.IsEnabled = idle && _analysis != null && _analysis.CanMerge;
+            BtnRestoreSession.IsEnabled = idle;
+            BtnSideUpdate.IsEnabled = idle;
         }
 
         private static void ShowError(string title, Exception ex) =>
@@ -325,7 +331,7 @@ namespace TPDSSDataManager
             await AddInputsAsync(paths);
         }
 
-        private async Task AddInputsAsync(IEnumerable<string> paths)
+        private async Task AddInputsAsync(IEnumerable<string> paths, bool forceAnalysis = false)
         {
             BeginOperation("Пошук файлів та розпакування архівів...", false);
             List<InputFiles.Found> found;
@@ -346,7 +352,7 @@ namespace TPDSSDataManager
             foreach (var f in found)
             {
                 if (_pieces.Any(p => p.FilePath.Equals(f.Path, StringComparison.OrdinalIgnoreCase))) continue;
-                _pieces.Add(new PieceItem { FilePath = f.Path, ArchiveName = f.ArchiveName });
+                _pieces.Add(new PieceItem { FilePath = f.Path, ArchiveName = f.ArchiveName, SourcePath = f.SourcePath });
                 added++;
             }
             SortPieces();
@@ -357,7 +363,7 @@ namespace TPDSSDataManager
             else if (found.Count == 0)
                 MessageBox.Show("Не знайдено файлів .accdb або архівів.", "Файли не знайдено", MessageBoxButton.OK, MessageBoxImage.Information);
 
-            if (added > 0) await RunAnalysisAsync();
+            if (added > 0 || forceAnalysis) await RunAnalysisAsync();
         }
 
         private void SortPieces()
@@ -378,6 +384,8 @@ namespace TPDSSDataManager
             if (!any)
             {
                 _analysis = null;
+                _sessionRestored = false;
+                UpdateRestoreLink();
                 ListCoverage.ItemsSource = null;
                 BtnCopyMissing.Visibility = Visibility.Collapsed;
                 TxtCoverage.Text = "Оберіть вихідну базу та додайте файли";
@@ -414,6 +422,139 @@ namespace TPDSSDataManager
         private void MenuShowPiece_Click(object sender, RoutedEventArgs e)
         {
             if (GridPieces.SelectedItem is PieceItem p) OpenInExplorer(p.FilePath);
+        }
+
+        // ================================================================ СКЛЕЙКА: ПЕРЕГЛЯД ЗМІН
+
+        private static T? FindParent<T>(DependencyObject? d) where T : DependencyObject
+        {
+            while (d != null && d is not T)
+                d = d is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D
+                    ? System.Windows.Media.VisualTreeHelper.GetParent(d)
+                    : LogicalTreeHelper.GetParent(d);
+            return d as T;
+        }
+
+        private async void GridPieces_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+        {
+            var source = e.OriginalSource as DependencyObject;
+            if (FindParent<CheckBox>(source) != null) return;
+            if (FindParent<DataGridRow>(source) is { Item: PieceItem p }) await OpenReviewAsync(p);
+        }
+
+        private async void MenuReviewPiece_Click(object sender, RoutedEventArgs e)
+        {
+            if (GridPieces.SelectedItem is PieceItem p) await OpenReviewAsync(p);
+        }
+
+        private async Task OpenReviewAsync(PieceItem p)
+        {
+            if (_busy) return;
+            if (p.Status is PieceStatus.Pending or PieceStatus.Error)
+            {
+                MessageBox.Show(p.Status == PieceStatus.Error ? p.Message : "Зачекайте завершення перевірки файлів.",
+                    p.FileName, MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            BeginOperation($"Підготовка переліку змін {p.FileName}...", false);
+            ReviewResult review;
+            try
+            {
+                review = await _mergeService.ReviewAsync(_originalPath, new[] { p }, CancellationToken.None);
+                EndOperation("Готово");
+            }
+            catch (Exception ex)
+            {
+                EndOperation("Помилка");
+                ShowError("Не вдалося прочитати зміни", ex);
+                return;
+            }
+
+            string subtitle = p.Units + (p.ArchiveName != null ? $"  ·  з архіву {p.ArchiveName}" : "") +
+                              (_originalPath == null ? "  ·  вихідну базу не обрано, тому зміни визначити неможливо" : "");
+            var win = new ChangesWindow(review, $"Файл {p.FileName}", subtitle,
+                $"Зміни_{Path.GetFileNameWithoutExtension(p.FileName)}_{DateTime.Now:yyyy-MM-dd}.xlsx")
+            {
+                Owner = this,
+                InitialDirectory = _settings.ResultDir ?? _settings.PiecesDir
+            };
+            win.ShowDialog();
+        }
+
+        private async void BtnExportExcel_Click(object sender, RoutedEventArgs e)
+        {
+            if (_analysis == null || !_analysis.CanMerge) return;
+            var included = _pieces.Where(p => p.IsIncluded).ToList();
+
+            var dlg = new SaveFileDialog
+            {
+                Filter = "Книга Excel (*.xlsx)|*.xlsx",
+                FileName = $"ТП ДСС_зміни_{DateTime.Now:yyyy-MM-dd}.xlsx",
+                Title = "Куди зберегти зміни?"
+            };
+            string? dir = _settings.ResultDir ?? _settings.PiecesDir;
+            if (dir != null && Directory.Exists(dir)) dlg.InitialDirectory = dir;
+            if (dlg.ShowDialog(this) != true) return;
+
+            BeginOperation("Підготовка книги Excel...", false);
+            try
+            {
+                var review = await _mergeService.ReviewAsync(_originalPath, included, CancellationToken.None);
+                await Task.Run(() => ReviewExport.Save(dlg.FileName, review, includeSummary: true));
+                EndOperation($"✓ Збережено {Path.GetFileName(dlg.FileName)}: змін {review.Changes.Count}");
+                Process.Start(new ProcessStartInfo(dlg.FileName) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                EndOperation("Помилка вивантаження");
+                ShowError("Не вдалося зберегти книгу Excel", ex);
+            }
+        }
+
+        // ================================================================ СКЛЕЙКА: ВИПРАВЛЕНИЙ ФАЙЛ / ОСТАННЯ СКЛЕЙКА
+
+        private async void MenuReplacePiece_Click(object sender, RoutedEventArgs e)
+        {
+            if (_busy || GridPieces.SelectedItem is not PieceItem old) return;
+            var dlg = new OpenFileDialog
+            {
+                Title = $"Виправлений файл замість {old.FileName}",
+                Filter = "Бази та архіви (*.accdb;*.zip;*.rar;*.7z)|*.accdb;*.zip;*.rar;*.7z|Усі файли|*.*"
+            };
+            string? dir = _settings.PiecesDir ?? Path.GetDirectoryName(old.SourcePath);
+            if (dir != null && Directory.Exists(dir)) dlg.InitialDirectory = dir;
+            if (dlg.ShowDialog(this) != true) return;
+
+            _pieces.Remove(old);
+            await AddInputsAsync(new[] { dlg.FileName }, forceAnalysis: true);
+        }
+
+        private void UpdateRestoreLink()
+        {
+            var sources = _settings.LastMergeSources.Where(File.Exists).ToList();
+            if (sources.Count == 0 || _pieces.Count > 0)
+            {
+                BtnRestoreSession.Visibility = Visibility.Collapsed;
+                return;
+            }
+            string when = _settings.LastMergeTime is { } t ? $" від {t:dd.MM.yyyy HH:mm}" : "";
+            BtnRestoreSession.Content = $"↺  Відкрити файли останньої склейки{when} ({sources.Count} шт.)";
+            BtnRestoreSession.Visibility = Visibility.Visible;
+        }
+
+        private async void BtnRestoreSession_Click(object sender, RoutedEventArgs e)
+        {
+            var sources = _settings.LastMergeSources.Where(File.Exists).ToList();
+            int lost = _settings.LastMergeSources.Count - sources.Count;
+            if (sources.Count == 0) return;
+            _sessionRestored = true;
+            await AddInputsAsync(sources);
+            if (lost > 0)
+                MessageBox.Show($"Не знайдено файлів з останньої склейки: {lost}. Можливо, їх перемістили чи видалили.",
+                    "Остання склейка", MessageBoxButton.OK, MessageBoxImage.Warning);
+            else
+                TxtStatus.Text = "Файли останньої склейки відкрито. Додайте виправлений файл — старий файл того ж управління буде пропущено автоматично.";
         }
 
         private async void PieceCheck_Click(object sender, RoutedEventArgs e)
@@ -495,6 +636,7 @@ namespace TPDSSDataManager
                 if (skipped > 0) summary += $", пропущено: {skipped}";
                 if (warnings > 0) { summary += $", із зауваженнями: {warnings} (наведіть мишу на рядок)"; brush = "WarningBrush"; }
                 if (missing.Count > 0) summary += $". Не надіслали: {missing.Count} (див. список праворуч)";
+                summary += ". Подвійний клік по файлу — переглянути зміни";
             }
             TxtMergeSummary.Text = summary;
             TxtMergeSummary.Foreground = (System.Windows.Media.Brush)FindResource(brush);
@@ -525,6 +667,14 @@ namespace TPDSSDataManager
                 Title = "Куди зберегти склеєну базу?"
             };
             string? dir = _settings.ResultDir ?? _settings.PiecesDir;
+            // Повторна склейка (виправлений файл) — пропонуємо замінити попередній результат
+            string? previous = _lastMerge?.ResultPath ?? (_sessionRestored ? _settings.LastResultPath : null);
+            if (previous != null && Directory.Exists(Path.GetDirectoryName(previous)))
+            {
+                dir = Path.GetDirectoryName(previous);
+                dlg.FileName = Path.GetFileName(previous);
+                dlg.Title = "Куди зберегти склеєну базу? (можна замінити попередню)";
+            }
             if (dir != null && Directory.Exists(dir)) dlg.InitialDirectory = dir;
             if (dlg.ShowDialog(this) != true) return;
 
@@ -547,6 +697,12 @@ namespace TPDSSDataManager
             {
                 _lastMerge = await _mergeService.MergeAsync(_originalPath, included, dlg.FileName, CreateProgress(), _operationCts!.Token);
                 var m = _lastMerge;
+
+                _settings.LastMergeSources = included.Select(p => p.SourcePath).Where(s => s.Length > 0)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                _settings.LastResultPath = m.ResultPath;
+                _settings.LastMergeTime = DateTime.Now;
+                _settings.Save();
                 string time = $"{(int)m.Duration.TotalMinutes}:{m.Duration.Seconds:00}";
                 if (m.Verified)
                 {
@@ -602,22 +758,28 @@ namespace TPDSSDataManager
 
         // ================================================================ ОНОВЛЕННЯ
 
+        private UpdateManifest? _pendingUpdate;
+
         private async void Window_Loaded(object sender, RoutedEventArgs e)
         {
+            UpdateSideUpdateButton();
             if (_settings.CheckUpdatesOnStart && _updates.IsConfigured)
-                await CheckForUpdatesAsync(silent: true);
+                await CheckForUpdatesAsync(auto: true);
         }
 
         private async void BtnCheckUpdates_Click(object sender, RoutedEventArgs e)
         {
+            if (_busy) return;
             if (!_updates.IsConfigured)
             {
-                MessageBox.Show("Адресу сервера оновлень ще не налаштовано.\n\n" +
+                MessageBox.Show("Адресу сервера оновлень не налаштовано.\n\n" +
                                 $"Вкажіть посилання на update.json у полі «UpdateUrl» файлу:\n{AppSettings.SettingsFilePath}",
                     "Оновлення", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
-            await CheckForUpdatesAsync(silent: false);
+            // Оновлення вже знайдено під час запуску, але тоді програма була зайнята — встановлюємо одразу
+            if (_pendingUpdate != null) await InstallUpdateAsync(_pendingUpdate, auto: false);
+            else await CheckForUpdatesAsync(auto: false);
         }
 
         private void ChkAutoUpdate_Click(object sender, RoutedEventArgs e)
@@ -626,53 +788,77 @@ namespace TPDSSDataManager
             _settings.Save();
         }
 
-        private async Task CheckForUpdatesAsync(bool silent)
+        private void UpdateSideUpdateButton()
+        {
+            BtnSideUpdate.Content = _pendingUpdate != null ? $"⬆ Оновити до версії {_pendingUpdate.Version}" : "Перевірити оновлення";
+            BtnSideUpdate.Foreground = _pendingUpdate != null
+                ? (System.Windows.Media.Brush)FindResource("WarningSoftBrush")
+                : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x94, 0xA3, 0xB8));
+            BtnSideUpdate.Visibility = _updates.IsConfigured ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        /// <param name="auto">
+        /// true — перевірка під час запуску: нову версію встановлюємо без запитань, а якщо сервер не відповідає,
+        /// мовчки працюємо далі. false — користувач натиснув «Перевірити оновлення».
+        /// </param>
+        private async Task CheckForUpdatesAsync(bool auto)
         {
             BtnCheckUpdates.IsEnabled = false;
+            BtnSideUpdate.IsEnabled = false;
+            BtnSideUpdate.Content = "Перевірка оновлень...";
             TxtUpdateStatus.Text = "Перевірка...";
             try
             {
                 var manifest = await _updates.CheckAsync();
                 if (manifest == null)
                 {
+                    _pendingUpdate = null;
                     TxtUpdateStatus.Text = $"Встановлено актуальну версію ({AppInfo.VersionText}). Перевірено {DateTime.Now:dd.MM.yyyy HH:mm}";
-                    if (!silent) MessageBox.Show("У вас остання версія програми.", "Оновлення", MessageBoxButton.OK, MessageBoxImage.Information);
+                    if (!auto) MessageBox.Show($"У вас остання версія програми ({AppInfo.VersionText}).", "Оновлення", MessageBoxButton.OK, MessageBoxImage.Information);
                     return;
                 }
 
+                _pendingUpdate = manifest;
                 TxtUpdateStatus.Text = $"Доступна нова версія {manifest.Version}";
-                string notes = string.IsNullOrWhiteSpace(manifest.Notes) ? "" : $"\n\nЩо нового:\n{manifest.Notes.Trim()}";
-                if (manifest.Mandatory)
+                if (auto)
                 {
-                    MessageBox.Show($"Доступна обов'язкова нова версія {manifest.Version} (у вас {AppInfo.VersionText}).{notes}\n\nЗараз буде встановлено оновлення.",
-                        "Оновлення програми", MessageBoxButton.OK, MessageBoxImage.Information);
-                }
-                else if (MessageBox.Show($"Доступна нова версія {manifest.Version} (у вас {AppInfo.VersionText}).{notes}\n\nОновити зараз?",
-                             "Оновлення програми", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
-                {
+                    // Поки йшла перевірка, користувач міг уже почати роботу — тоді не заважаємо,
+                    // а пропонуємо оновитися кнопкою в боковому меню.
+                    if (_busy) return;
+                    await InstallUpdateAsync(manifest, auto: true);
                     return;
                 }
-                await InstallUpdateAsync(manifest);
+
+                string notes = string.IsNullOrWhiteSpace(manifest.Notes) ? "" : $"\n\nЩо нового:\n{manifest.Notes.Trim()}";
+                if (MessageBox.Show($"Доступна нова версія {manifest.Version} (у вас {AppInfo.VersionText}).{notes}\n\n" +
+                                    "Оновити зараз? Програма закриється і через кілька секунд відкриється вже нова версія.",
+                        "Оновлення програми", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                    await InstallUpdateAsync(manifest, auto: false);
             }
             catch (Exception ex)
             {
-                TxtUpdateStatus.Text = "Не вдалося перевірити оновлення: " + ex.Message;
-                if (!silent) ShowError("Оновлення", ex);
+                // Сервер недоступний, файлу ще немає тощо — програма просто працює далі
+                TxtUpdateStatus.Text = $"Не вдалося перевірити оновлення ({ex.Message}). Програма працює як звичайно.";
+                if (!auto)
+                    MessageBox.Show($"Не вдалося перевірити оновлення: {ex.Message}.\n\nПрограма працює як звичайно, спробуйте пізніше.",
+                        "Оновлення", MessageBoxButton.OK, ex is UpdateUnavailableException ? MessageBoxImage.Information : MessageBoxImage.Warning);
             }
             finally
             {
                 BtnCheckUpdates.IsEnabled = true;
+                BtnSideUpdate.IsEnabled = !_busy;
+                UpdateSideUpdateButton();
             }
         }
 
-        private async Task InstallUpdateAsync(UpdateManifest manifest)
+        private async Task InstallUpdateAsync(UpdateManifest manifest, bool auto)
         {
             if (_busy)
             {
-                MessageBox.Show("Зачекайте завершення поточної операції та повторіть оновлення в розділі «Довідка».", "Оновлення");
+                if (!auto) MessageBox.Show("Зачекайте завершення поточної операції та повторіть оновлення.", "Оновлення");
                 return;
             }
-            BeginOperation($"Завантаження оновлення {manifest.Version}...", true);
+            BeginOperation($"Оновлення до версії {manifest.Version}: завантаження...", true);
             string installer;
             try
             {
@@ -681,15 +867,18 @@ namespace TPDSSDataManager
             catch (OperationCanceledException)
             {
                 EndOperation("Оновлення скасовано");
+                UpdateSideUpdateButton();
                 return;
             }
             catch (Exception ex)
             {
-                EndOperation("Помилка завантаження оновлення");
-                ShowError("Оновлення", ex);
+                EndOperation("Не вдалося завантажити оновлення — програма працює далі");
+                TxtUpdateStatus.Text = "Не вдалося завантажити оновлення: " + ex.Message;
+                if (!auto) ShowError("Оновлення", ex);
+                UpdateSideUpdateButton();
                 return;
             }
-            EndOperation("Оновлення завантажено");
+            EndOperation($"Встановлення версії {manifest.Version}...");
 
             try
             {
@@ -697,7 +886,11 @@ namespace TPDSSDataManager
             }
             catch (Exception ex)
             {
-                ShowError("Не вдалося запустити встановлення", ex);
+                // Наприклад, користувач відмовився в запиті прав адміністратора (UAC)
+                TxtStatus.Text = "Оновлення не встановлено — програма працює далі";
+                TxtUpdateStatus.Text = "Оновлення не встановлено: " + ex.Message;
+                if (!auto) ShowError("Не вдалося запустити встановлення", ex);
+                UpdateSideUpdateButton();
                 return;
             }
             _settings.Save();

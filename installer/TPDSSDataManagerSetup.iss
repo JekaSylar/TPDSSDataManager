@@ -1,4 +1,4 @@
-; Інсталятор TPDSSDataManager (Inno Setup 6).
+; Інсталятор TPDSSDataManager (Inno Setup 7, сумісний з 6).
 ; Зазвичай збирається скриптом tools\publish-update.ps1, який передає версію з TPDSSDataManager.csproj:
 ;   ISCC.exe /DMyAppVersion=2.0.0 installer\TPDSSDataManagerSetup.iss
 
