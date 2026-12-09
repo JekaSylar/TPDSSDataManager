@@ -46,6 +46,11 @@ namespace TPDSSDataManager
             MergeHint.Visibility = _settings.MergeHintDismissed ? Visibility.Collapsed : Visibility.Visible;
 
             UpdateRestoreLink();
+            UpdateCheckOriginalCard();
+            InitJournal();
+            TxtWhatsNewTitle.Text = $"Що нового у версії {AppInfo.VersionText}";
+            TxtWhatsNew.Text = AppInfo.WhatsNew;
+            WhatsNewCard.Visibility = AppInfo.WhatsNew.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
             NavSplit.IsChecked = true;
         }
@@ -57,7 +62,46 @@ namespace TPDSSDataManager
             if (PageSplit == null) return;
             PageSplit.Visibility = NavSplit.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             PageMerge.Visibility = NavMerge.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            PageCheck.Visibility = NavCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            PageJournal.Visibility = NavJournal.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             PageHelp.Visibility = NavHelp.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            if (NavHelp.IsChecked == true) UpdateHelpState();
+            if (NavJournal.IsChecked == true) MarkJournalSeen();
+            // Вихідну базу змінили на іншій сторінці — повторюємо перевірку файлу з новою базою
+            if (NavCheck.IsChecked == true && _checkPiece != null && _checkedAgainst != _originalPath && !_busy)
+                _ = RunCheckAsync();
+        }
+
+        /// <summary>Блок «Стан» у довідці: чи є Access Database Engine, яка вихідна база обрана.</summary>
+        private void UpdateHelpState()
+        {
+            bool dao = Type.GetTypeFromProgID("DAO.DBEngine.120") != null;
+            TxtDaoMark.Text = dao ? "✓" : "✕";
+            TxtDaoMark.Foreground = (System.Windows.Media.Brush)FindResource(dao ? "SuccessBrush" : "DangerBrush");
+            TxtDaoState.Text = dao ? "Access Database Engine встановлено"
+                : "Не знайдено Access Database Engine (x64) — без нього програма не може читати бази. Встановіть MS Access або Access Database Engine x64.";
+
+            bool orig = _originalPath != null && File.Exists(_originalPath);
+            TxtHelpOriginalMark.Text = orig ? "✓" : "!";
+            TxtHelpOriginalMark.Foreground = (System.Windows.Media.Brush)FindResource(orig ? "SuccessBrush" : "WarningBrush");
+            TxtHelpOriginal.Text = orig ? $"Вихідна база: {Path.GetFileName(_originalPath)} (від {File.GetLastWriteTime(_originalPath!):dd.MM.yyyy})"
+                : "Вихідну базу не обрано — її можна обрати на сторінці «Склейка» чи «Перевірка файлу»";
+
+            string? dir = _settings.LastResultPath != null ? Path.GetDirectoryName(_settings.LastResultPath) : null;
+            BtnOpenLastResult.Visibility = dir != null && Directory.Exists(dir) ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void BtnOpenLastResult_Click(object sender, RoutedEventArgs e)
+        {
+            if (_settings.LastResultPath == null) return;
+            OpenInExplorer(File.Exists(_settings.LastResultPath) ? _settings.LastResultPath : Path.GetDirectoryName(_settings.LastResultPath)!);
+        }
+
+        private void BtnOpenSettingsFolder_Click(object sender, RoutedEventArgs e)
+        {
+            string dir = Path.GetDirectoryName(AppSettings.SettingsFilePath)!;
+            Directory.CreateDirectory(dir);
+            OpenInExplorer(File.Exists(AppSettings.SettingsFilePath) ? AppSettings.SettingsFilePath : dir);
         }
 
         // ================================================================ ПРОГРЕС / СТАН
@@ -129,10 +173,28 @@ namespace TPDSSDataManager
             ChkOnlyEditable.IsEnabled = idle;
             BtnRestoreSession.IsEnabled = idle;
             BtnSideUpdate.IsEnabled = idle;
+            BtnCheckOriginal.IsEnabled = idle;
+            BtnCheckPick.IsEnabled = idle;
+            BtnCheckToMerge.IsEnabled = idle;
+            CmbCheckFiles.IsEnabled = idle;
+            PageCheck.AllowDrop = idle;
         }
 
-        private static void ShowError(string title, Exception ex) =>
-            MessageBox.Show(ex.Message, title, MessageBoxButton.OK, MessageBoxImage.Error);
+        /// <summary>Показує помилку і записує її в журнал (з технічними подробицями для розробника).</summary>
+        private void ShowError(string title, Exception ex)
+        {
+            AppLog.Error(CurrentArea, $"{title}: {ex.Message}", ex);
+            MessageBox.Show(ex.Message + "\n\nПодробиці збережено в розділі «Журнал».", title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+
+        /// <summary>Розділ програми для журналу — за відкритою сторінкою.</summary>
+        private string CurrentArea =>
+            NavSplit.IsChecked == true ? "Розбивка"
+            : NavMerge.IsChecked == true ? "Склейка"
+            : NavCheck.IsChecked == true ? "Перевірка файлу"
+            : "Програма";
+
+        private static string Duration(TimeSpan t) => $"{(int)t.TotalMinutes}:{t.Seconds:00}";
 
         private static void OpenInExplorer(string path)
         {

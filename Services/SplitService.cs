@@ -115,7 +115,6 @@ namespace TPDSSDataManager.Services
             IProgress<(double Percent, string Text)> progress, CancellationToken ct) => Task.Run(() =>
         {
             var created = new List<string>();
-            var logger = new SimpleLogger(outputDir);
             DBEngine engine = Dao.CreateEngine();
             try
             {
@@ -148,7 +147,7 @@ namespace TPDSSDataManager.Services
                     {
                         progress.Report((100.0 * (i + 0.5) / tasks.Count, $"Стиснення {task.FileName} ({i + 1} з {tasks.Count})"));
                         try { Dao.Compact(engine, target); }
-                        catch (Exception ex) { logger.LogError($"Стиснення {task.FileName}", ex.Message); }
+                        catch (Exception ex) { AppLog.Warn("Розбивка", $"Не вдалося стиснути {task.FileName} — файл збережено без стиснення", ex.ToString()); }
                     }
                     if (zip)
                     {
@@ -162,11 +161,6 @@ namespace TPDSSDataManager.Services
                 }
                 progress.Report((100, $"Створено файлів: {created.Count}"));
                 return created;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogError("Розбивка", ex.ToString());
-                throw;
             }
             finally
             {

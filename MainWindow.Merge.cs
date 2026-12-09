@@ -28,8 +28,17 @@ namespace TPDSSDataManager
             _settings.OriginalPath = path;
             _analysis = null; // результат перевірки щодо попередньої бази вже не актуальний
             UpdateOriginalCard();
-            if (analyze) _ = RunAnalysisAsync();
+            UpdateCheckOriginalCard();
+            if (analyze) _ = AfterOriginalChangedAsync();
             UpdateButtons();
+        }
+
+        /// <summary>Нова вихідна база: перевіряємо заново файли склейки, а потім файл на сторінці «Перевірка файлу».</summary>
+        private async Task AfterOriginalChangedAsync()
+        {
+            await RunAnalysisAsync();
+            if (_checkPiece != null && _checkedAgainst != _originalPath && NavCheck.IsChecked == true)
+                await RunCheckAsync();
         }
 
         /// <summary>

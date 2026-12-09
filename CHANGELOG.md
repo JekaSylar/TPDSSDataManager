@@ -1,5 +1,37 @@
 # Changelog
 
+## v2.4.0 — 2026-12-09
+
+### New
+
+- **«Перевірка файлу» page** (right after «Склейка»). Drop one department file (or an archive) to see what it changed, without merging anything:
+  - the «було → стало» table with search, field filter and Excel export (the same table as in the review window);
+  - a verdict («Файл у порядку» / «Є зауваження» / «Файл не підходить») with the analysis notes;
+  - tiles: rows in the file, changed rows, rows with edits in fields departments do not fill;
+  - changed rows per field (click a field to filter the table) and per СП;
+  - «Додати до склейки» puts the checked file into the merge list.
+  - The original database is shared with «Склейка»; choosing another one re-runs the check. A dropped full database is offered as the original.
+- **Update window.** The app no longer closes without warning:
+  - at start-up a window shows the new version, its notes and a 20-second countdown, with «Оновити зараз» and «Пізніше» (no «Пізніше» for a mandatory update). If the user has already opened something, there is no countdown;
+  - the download progress is shown in the same window, then «програма закриється через 4 с… і відкриється знову»;
+  - errors (server unavailable, no installer) stay in the window, and the app keeps working;
+  - a postponed update is offered by the sidebar button and on «Довідка».
+- **«Програму оновлено до версії …»** window on the first start of a new version, with the notes from `assets\whatsnew.txt`.
+- **«Журнал» page** (between «Перевірка файлу» and «Довідка»): a log of what the app did and of every error.
+  - Entries: split, merge (with numbers, files and report path), single-file checks, Excel exports, updates, cancellations, and all errors including unexpected ones (with technical details).
+  - Filter (all / errors and warnings / errors only), search, and a details pane for the selected entry.
+  - «Копіювати» (selected entries, or all shown, with the app and Windows versions on top), Ctrl+C, «Зберегти у файл…», «Очистити».
+  - The sidebar shows «⚠ нових помилок: N» until the page is opened.
+  - Stored in `%AppData%\TPDSSDataManager\journal.jsonl`. Only the last 1000 entries are kept (the file is rewritten when it passes 1200 lines); long details are cut at 8000 characters.
+  - `TPDSS_Errors.txt` is no longer written next to the results. Error messages say the details are in «Журнал».
+
+### Improved
+
+- **«Довідка» uses the whole width:** a four-step strip and instructions on the left; about, updates, «Що нового» and status (Access Database Engine, original database, folders) on the right.
+- The installer starts the updated app as the normal user (`runasoriginaluser`), so drag and drop from Explorer works right after an update.
+- `tools\publish-update.ps1` takes the update notes from `assets\whatsnew.txt` when `-Notes` is not given.
+- The changes table is a shared control (`ChangesView`).
+
 ## v2.3.0 — 2026-12-08
 
 ### New

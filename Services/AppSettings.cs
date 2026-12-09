@@ -32,8 +32,21 @@ namespace TPDSSDataManager.Services
         public string? UpdateUrl { get; set; }
         public bool CheckUpdatesOnStart { get; set; } = true;
 
+        /// <summary>
+        /// Версія, з якою програму запускали востаннє. Якщо поточна інша — програму щойно оновили,
+        /// і під час запуску показуємо «Програму оновлено до версії …».
+        /// </summary>
+        public string? LastRunVersion { get; set; }
+
+        /// <summary>Коли журнал востаннє відкривали: помилки після цього позначаються в меню як нові.</summary>
+        public DateTime? JournalSeenAt { get; set; }
+
         [System.Text.Json.Serialization.JsonIgnore]
         public string EffectiveUpdateUrl => string.IsNullOrWhiteSpace(UpdateUrl) ? AppInfo.DefaultUpdateUrl : UpdateUrl.Trim();
+
+        /// <summary>Файлу налаштувань ще не було — програму запущено вперше на цьому комп'ютері.</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool IsFirstRun { get; private set; }
 
         public static string SettingsFilePath => FilePath;
 
@@ -45,7 +58,7 @@ namespace TPDSSDataManager.Services
                     return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
             }
             catch { }
-            return new AppSettings();
+            return new AppSettings { IsFirstRun = !File.Exists(FilePath) };
         }
 
         public void Save()

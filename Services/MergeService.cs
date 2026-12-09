@@ -522,6 +522,78 @@ namespace TPDSSDataManager.Services
             finally { Dao.ReleaseAll(engine); }
         }
 
+        // ------------------------------------------------------------------ ПЕРЕВІРКА ОДНОГО ФАЙЛУ
+
+        /// <summary>
+        /// Перевірка одного файлу управління без склейки: висновок аналізу, перелік змін та підсумки
+        /// за полями й підрозділами (СП). Нічого не змінює.
+        /// </summary>
+        public async Task<FileCheckResult> CheckFileAsync(string? originalPath, PieceItem piece,
+            IProgress<(double Percent, string Text)>? progress, CancellationToken ct)
+        {
+            await _lock.WaitAsync(ct);
+            try
+            {
+                return await Task.Run(() =>
+                {
+                    var analysis = Analyze(originalPath, new[] { piece }, progress, ct);
+                    var a = analysis.Pieces[0];
+                    var result = new FileCheckResult
+                    {
+                        Analysis = a,
+                        HasOriginal = originalPath != null,
+                        IsOriginalCandidate = analysis.OriginalCandidate == piece
+                    };
+                    if (a.Status == PieceStatus.Error && a.TotalRows == 0) return result;
+
+                    progress?.Report((100, "Підготовка переліку змін..."));
+                    result.Review = Review(originalPath, new[] { piece }, ct);
+                    FillCheckStats(result, piece, ct);
+                    return result;
+                }, ct);
+            }
+            finally { _lock.Release(); }
+        }
+
+        private void FillCheckStats(FileCheckResult r, PieceItem piece, CancellationToken ct)
+        {
+            // Знімки вже в кеші після аналізу
+            DBEngine engine = Dao.CreateEngine();
+            Dictionary<string, TableSnapshot> ps;
+            try { ps = GetSnapshots(engine, piece.FilePath, ct); }
+            finally { Dao.ReleaseAll(engine); }
+
+            // Рядок вважаємо зміненим, якщо змінено щось, крім службових позначок форми
+            var real = r.Review.Changes.Where(c => !Dao.ServiceFields.Contains(c.Field)).ToList();
+            var changed = real.Where(c => c.Kind != KindDeleted).Select(c => (c.Table, c.Id)).ToHashSet();
+            r.ChangedRows = real.Where(c => c.Kind == KindChanged).Select(c => (c.Table, c.Id)).Distinct().Count();
+            r.AddedRows = real.Count(c => c.Kind == KindAdded);
+            r.DeletedRows = real.Count(c => c.Kind == KindDeleted);
+            r.ForeignEdits = real.Where(c => c.IsForeign).Select(c => (c.Table, c.Id)).Distinct().Count();
+
+            foreach (var g in real.Where(c => c.Kind == KindChanged).GroupBy(c => c.Field)
+                         .Select(g => new CheckStat(g.Key, g.Select(c => (c.Table, c.Id)).Distinct().Count(), 0, Dao.IsForeignField(g.Key)))
+                         .OrderByDescending(s => Dao.EditableFields.Contains(s.Name)).ThenByDescending(s => s.Count))
+                r.ByField.Add(g);
+
+            var bySp = new Dictionary<string, (int Total, int Changed)>();
+            foreach (var t in Dao.DataTables)
+            {
+                var p = ps[t];
+                if (!p.Exists) continue;
+                r.TotalRows += p.Rows.Count;
+                foreach (var id in p.Rows.Keys)
+                {
+                    string sp = p.Get(id, Dao.SpField);
+                    if (sp.Length == 0) sp = "(без СП)";
+                    var (total, ch) = bySp.GetValueOrDefault(sp);
+                    bySp[sp] = (total + 1, ch + (changed.Contains((t, id)) ? 1 : 0));
+                }
+            }
+            r.BySp.AddRange(bySp.OrderBy(x => x.Key, NaturalComparer.Instance)
+                .Select(x => new CheckStat(x.Key, x.Value.Changed, x.Value.Total, false)));
+        }
+
         public const string KindChanged = "Змінено";
         public const string KindAdded = "Новий рядок";
         public const string KindDeleted = "Видалено";
@@ -614,7 +686,6 @@ namespace TPDSSDataManager.Services
             bool onlyEditable = OnlyEditableFields;
             var outcome = new MergeOutcome { ResultPath = resultPath, OnlyEditableFields = onlyEditable };
             string resultDir = Path.GetDirectoryName(resultPath) ?? ".";
-            var logger = new SimpleLogger(resultDir);
             bool success = false;
 
             if (Path.GetFullPath(resultPath).Equals(Path.GetFullPath(originalPath), StringComparison.OrdinalIgnoreCase))
@@ -673,7 +744,6 @@ namespace TPDSSDataManager.Services
                             catch (OperationCanceledException) { throw; }
                             catch (Exception ex)
                             {
-                                logger.LogError($"{piece.FileName} [{t}]", ex.ToString());
                                 throw new InvalidOperationException($"Помилка при обробці {piece.FileName}, таблиця [{t}]: {ex.Message}", ex);
                             }
                         }
@@ -711,11 +781,6 @@ namespace TPDSSDataManager.Services
                 progress.Report((100, outcome.Verified ? "Склейку завершено, перевірка пройдена" : "Склейку завершено з розбіжностями"));
                 success = true;
                 return outcome;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogError("Склейка", ex.ToString());
-                throw;
             }
             finally
             {

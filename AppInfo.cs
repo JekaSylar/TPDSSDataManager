@@ -22,5 +22,23 @@ namespace TPDSSDataManager
         public static Version Version { get; } = Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0, 0);
 
         public static string VersionText => $"{Version.Major}.{Version.Minor}.{Version.Build}";
+
+        /// <summary>
+        /// Що нового в цій версії — з assets\whatsnew.txt. Показується після оновлення та в «Довідці»;
+        /// tools\publish-update.ps1 бере цей самий текст для update.json, якщо -Notes не вказано.
+        /// </summary>
+        public static string WhatsNew { get; } = LoadWhatsNew();
+
+        private static string LoadWhatsNew()
+        {
+            try
+            {
+                using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("TPDSSDataManager.whatsnew.txt");
+                if (s == null) return "";
+                using var r = new StreamReader(s);
+                return r.ReadToEnd().Trim();
+            }
+            catch { return ""; }
+        }
     }
 }

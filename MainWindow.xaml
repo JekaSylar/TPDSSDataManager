@@ -1,6 +1,7 @@
 ﻿<Window x:Class="TPDSSDataManager.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:TPDSSDataManager"
         Title="ТП ДСС: розбивка та склейка — ГУС у Донецькій області"
         Icon="pack://application:,,,/assets/img/logo.ico"
         Height="780" Width="1300" MinHeight="620" MinWidth="1080"
@@ -50,6 +51,18 @@
                         <StackPanel>
                             <TextBlock Text="2.  Склейка" FontWeight="SemiBold"/>
                             <TextBlock Text="зібрати заповнені файли" FontSize="11" Opacity="0.7"/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="NavCheck" Style="{StaticResource NavButton}" GroupName="Nav" Checked="Nav_Checked">
+                        <StackPanel>
+                            <TextBlock Text="3.  Перевірка файлу" FontWeight="SemiBold"/>
+                            <TextBlock Text="що змінило управління" FontSize="11" Opacity="0.7"/>
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="NavJournal" Style="{StaticResource NavButton}" GroupName="Nav" Checked="Nav_Checked">
+                        <StackPanel>
+                            <TextBlock Text="☰   Журнал" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="TxtNavJournalSub" Text="події та помилки" FontSize="11" Opacity="0.7"/>
                         </StackPanel>
                     </RadioButton>
                     <RadioButton x:Name="NavHelp" Style="{StaticResource NavButton}" GroupName="Nav" Checked="Nav_Checked">
@@ -325,7 +338,7 @@
                                     </DataGrid.Resources>
                                     <DataGrid.ContextMenu>
                                         <ContextMenu>
-                                            <MenuItem Header="Переглянути зміни та незаповнені рядки…" FontWeight="SemiBold" Click="MenuReviewPiece_Click"/>
+                                            <MenuItem Header="Переглянути зміни…" FontWeight="SemiBold" Click="MenuReviewPiece_Click"/>
                                             <MenuItem Header="Замінити на виправлений файл…" Click="MenuReplacePiece_Click"/>
                                             <Separator/>
                                             <MenuItem Header="Видалити зі списку" Click="MenuRemovePieces_Click"/>
@@ -407,7 +420,7 @@
                                                 <DataTemplate>
                                                     <Button x:Name="BtnReview" Click="BtnReviewPiece_Click" Padding="9,4" FontSize="12" HorizontalAlignment="Left"
                                                             Foreground="{StaticResource AccentBrush}" Background="{StaticResource AccentSoftBrush}" BorderThickness="0"
-                                                            ToolTip="Переглянути, що змінило управління (було → стало), та незаповнені рядки">
+                                                            ToolTip="Переглянути, що змінило управління (було → стало)">
                                                         <StackPanel Orientation="Horizontal">
                                                             <TextBlock Text="&#xE890;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                                             <TextBlock Text="Зміни" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -497,7 +510,7 @@
                                 MinWidth="200" IsEnabled="False" Click="BtnRunMerge_Click"/>
                         <Button DockPanel.Dock="Right" x:Name="BtnExportExcel" Content="Зміни в Excel…" Margin="0,0,10,0" VerticalAlignment="Center"
                                 IsEnabled="False" Click="BtnExportExcel_Click"
-                                ToolTip="Вивантажити зміни «було → стало», незаповнені рядки та підсумок по управліннях у книгу Excel"/>
+                                ToolTip="Вивантажити зміни «було → стало» та підсумок по управліннях у книгу Excel"/>
                         <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                             <TextBlock x:Name="TxtMergeSummary" Text="3. Додайте файли — програма перевірить їх перед склейкою" FontWeight="SemiBold" TextWrapping="Wrap"/>
                             <CheckBox x:Name="ChkOnlyEditable" Margin="0,6,0,0" IsChecked="True" Click="ChkOnlyEditable_Click"
@@ -513,138 +526,548 @@
                 </Border>
             </Grid>
 
+            <!-- ПЕРЕВІРКА ФАЙЛУ -->
+            <Grid x:Name="PageCheck" Margin="28,24,28,16" Visibility="Collapsed" AllowDrop="True"
+                  DragOver="Check_DragOver" Drop="Check_Drop">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <StackPanel>
+                    <TextBlock Text="Перевірка файлу" Style="{StaticResource PageTitle}"/>
+                    <TextBlock Style="{StaticResource PageSubtitle}"
+                               Text="Покажіть один файл, який надіслало управління, — програма порівняє його з вихідною базою і покаже, що саме змінено. Нічого не склеюється і не змінюється: можна перевірити файл одразу, як він надійшов."/>
+                </StackPanel>
+
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="14"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Border x:Name="CardCheckOriginal" Style="{StaticResource Card}" Padding="18,14">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" x:Name="BtnCheckOriginal" Content="Обрати…" VerticalAlignment="Center" Click="BtnCheckOriginal_Click"/>
+                            <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
+                                <TextBlock Text="Вихідна база (та, яку розбивали)" Style="{StaticResource SectionTitle}" Margin="0,0,0,2"/>
+                                <TextBlock x:Name="TxtCheckOriginal" Text="Не обрано" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Grid.Column="2" Style="{StaticResource Card}" Padding="18,14">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="BtnCheckToMerge" Content="Додати до склейки" Margin="0,0,8,0" Visibility="Collapsed"
+                                        Click="BtnCheckToMerge_Click" ToolTip="Додати цей файл до списку на сторінці «Склейка»"/>
+                                <Button x:Name="BtnCheckPick" Content="Обрати файл…" Style="{StaticResource PrimaryButton}" Click="BtnCheckPick_Click"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
+                                <TextBlock Text="Файл від управління" Style="{StaticResource SectionTitle}" Margin="0,0,0,2"/>
+                                <TextBlock x:Name="TxtCheckFile" Text="Перетягніть файл .accdb або архів у вікно, чи натисніть «Обрати файл…»"
+                                           Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                                <ComboBox x:Name="CmbCheckFiles" Margin="0,6,0,0" Visibility="Collapsed" DisplayMemberPath="DisplayName"
+                                          SelectionChanged="CmbCheckFiles_SelectionChanged" ToolTip="В архіві кілька файлів — оберіть, який перевірити"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+
+                <Grid Grid.Row="2" Margin="0,14,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="14"/>
+                        <ColumnDefinition Width="360"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border x:Name="CheckDropZone" BorderBrush="#C7D2E5" BorderThickness="2" CornerRadius="10" Background="#FAFBFD">
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="520">
+                            <TextBlock Text="⬇" FontSize="34" HorizontalAlignment="Center" Foreground="#94A3B8"/>
+                            <TextBlock Text="Перетягніть сюди файл від управління" FontSize="15" Foreground="{StaticResource MutedBrush}"
+                                       HorizontalAlignment="Center" Margin="0,6,0,0"/>
+                            <TextBlock Style="{StaticResource Hint}" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,4,0,0"
+                                       Text="файл .accdb або архів zip / rar / 7z — назва файлу може бути будь-якою"/>
+                            <Button Content="Обрати файл…" HorizontalAlignment="Center" Margin="0,16,0,0" Click="BtnCheckPick_Click"/>
+                        </StackPanel>
+                    </Border>
+
+                    <local:ChangesView x:Name="CheckChanges" Visibility="Collapsed"/>
+
+                    <Border Grid.Column="2" Style="{StaticResource Card}" Padding="0">
+                        <Grid>
+                            <TextBlock x:Name="TxtCheckEmpty" Style="{StaticResource Hint}" Margin="24" TextAlignment="Center"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Text="Тут з'явиться висновок: чи все гаразд з файлом, скільки рядків змінено, які поля та підрозділи змінювали"/>
+                            <ScrollViewer x:Name="CheckSummary" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                                <StackPanel Margin="18,16,18,18">
+                                    <Border x:Name="CheckPill" CornerRadius="10" Padding="10,3" HorizontalAlignment="Left" Background="#EEF1F6">
+                                        <TextBlock x:Name="TxtCheckPill" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}"/>
+                                    </Border>
+                                    <TextBlock x:Name="TxtCheckUnits" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                                    <TextBlock x:Name="TxtCheckMeta" Style="{StaticResource Hint}" Margin="0,3,0,0"/>
+
+                                    <UniformGrid x:Name="CheckTiles" Columns="3" Margin="0,14,0,0">
+                                        <Border Background="#F7F9FC" CornerRadius="8" Padding="10,8" Margin="0,0,6,0">
+                                            <StackPanel>
+                                                <TextBlock x:Name="TxtTileRows" FontSize="20" FontWeight="SemiBold"/>
+                                                <TextBlock Text="рядків у файлі" Style="{StaticResource Hint}" FontSize="11" TextWrapping="NoWrap"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Background="{StaticResource SuccessSoftBrush}" CornerRadius="8" Padding="10,8" Margin="3,0">
+                                            <StackPanel>
+                                                <TextBlock x:Name="TxtTileChanged" FontSize="20" FontWeight="SemiBold" Foreground="{StaticResource SuccessBrush}"/>
+                                                <TextBlock Text="змінено рядків" Style="{StaticResource Hint}" FontSize="11" TextWrapping="NoWrap"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border x:Name="TileForeign" Background="#F7F9FC" CornerRadius="8" Padding="10,8" Margin="6,0,0,0"
+                                                ToolTip="Рядки, у яких управління змінило поля, що їх не заповнює (наприклад, «Найменування ПС»). Такі зміни не переносяться в склеєну базу, поки увімкнено захист">
+                                            <StackPanel>
+                                                <TextBlock x:Name="TxtTileForeign" FontSize="20" FontWeight="SemiBold"/>
+                                                <TextBlock Text="«чужі» правки" Style="{StaticResource Hint}" FontSize="11" TextWrapping="NoWrap"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </UniformGrid>
+
+                                    <ItemsControl x:Name="ListCheckProblems" Margin="0,12,0,0">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <DockPanel Margin="0,3">
+                                                    <TextBlock Text="•" Margin="0,0,6,0" Foreground="{StaticResource WarningBrush}" FontWeight="Bold"/>
+                                                    <TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="12"/>
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <TextBlock x:Name="TxtCheckOk" Text="✓  Зауважень немає — файл можна склеювати" Foreground="{StaticResource SuccessBrush}"
+                                               FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed"/>
+
+                                    <StackPanel x:Name="CheckByFieldPanel">
+                                        <TextBlock Text="Що змінювали" Style="{StaticResource SectionTitle}" Margin="0,16,0,2"/>
+                                        <TextBlock Text="рядків за полями · натисніть, щоб показати лише це поле" Style="{StaticResource Hint}" FontSize="11" Margin="0,0,0,6"/>
+                                        <ItemsControl x:Name="ListCheckFields">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Click="CheckField_Click" Tag="{Binding Name}" Cursor="Hand" HorizontalContentAlignment="Stretch">
+                                                        <Button.Template>
+                                                            <ControlTemplate TargetType="Button">
+                                                                <Border x:Name="Bd" Background="Transparent" CornerRadius="6" Padding="8,5">
+                                                                    <ContentPresenter/>
+                                                                </Border>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBrush}"/>
+                                                                    </Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Button.Template>
+                                                        <DockPanel>
+                                                            <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}" FontWeight="SemiBold" Margin="10,0,0,0"/>
+                                                            <TextBlock x:Name="FieldName" Text="{Binding Name}" TextWrapping="Wrap"/>
+                                                        </DockPanel>
+                                                    </Button>
+                                                    <DataTemplate.Triggers>
+                                                        <DataTrigger Binding="{Binding IsForeign}" Value="True">
+                                                            <Setter TargetName="FieldName" Property="Foreground" Value="{StaticResource WarningBrush}"/>
+                                                        </DataTrigger>
+                                                    </DataTemplate.Triggers>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+
+                                    <StackPanel x:Name="CheckBySpPanel">
+                                        <TextBlock Text="За підрозділами (СП)" Style="{StaticResource SectionTitle}" Margin="0,16,0,2"/>
+                                        <TextBlock Text="змінено рядків з усіх рядків підрозділу" Style="{StaticResource Hint}" FontSize="11" Margin="0,0,0,6"/>
+                                        <ItemsControl x:Name="ListCheckSp">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Margin="0,4,0,6">
+                                                        <DockPanel>
+                                                            <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}" FontSize="12" FontWeight="SemiBold" Margin="10,0,0,0"/>
+                                                            <TextBlock Text="{Binding Name}" TextWrapping="Wrap" FontSize="12"/>
+                                                        </DockPanel>
+                                                        <ProgressBar Height="4" Margin="0,4,0,0" Maximum="1" Value="{Binding Share, Mode=OneWay}"
+                                                                     Foreground="{StaticResource SuccessBrush}"/>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!-- ЖУРНАЛ -->
+            <Grid x:Name="PageJournal" Margin="28,24,28,16" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Grid.Resources>
+                    <Style TargetType="DataGridColumnHeader">
+                        <Setter Property="Background" Value="#F7F9FC"/>
+                        <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
+                        <Setter Property="FontWeight" Value="SemiBold"/>
+                        <Setter Property="FontSize" Value="12"/>
+                        <Setter Property="Padding" Value="8,0"/>
+                        <Setter Property="BorderThickness" Value="0,0,0,1"/>
+                        <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
+                    </Style>
+                    <Style TargetType="DataGridCell">
+                        <Setter Property="BorderThickness" Value="0"/>
+                        <Setter Property="Padding" Value="8,6"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="DataGridCell">
+                                    <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                                        <ContentPresenter VerticalAlignment="Top"/>
+                                    </Border>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                        <Style.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter Property="Background" Value="{StaticResource AccentSoftBrush}"/>
+                                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Grid.Resources>
+
+                <StackPanel>
+                    <TextBlock Text="Журнал" Style="{StaticResource PageTitle}"/>
+                    <TextBlock x:Name="TxtJournalSubtitle" Style="{StaticResource PageSubtitle}"/>
+                </StackPanel>
+
+                <Border Grid.Row="1" Style="{StaticResource Card}" Padding="0">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <DockPanel Margin="10,10,10,8">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <TextBlock x:Name="TxtJournalCount" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" Margin="0,0,12,0"/>
+                                <Button x:Name="BtnJournalCopy" Content="Копіювати" Padding="12,5" Click="BtnJournalCopy_Click"
+                                        ToolTip="Копіює виділені записи (або всі показані, якщо нічого не виділено) з подробицями — можна вставити в лист чи месенджер"/>
+                                <Button Content="Зберегти у файл…" Padding="12,5" Margin="8,0,0,0" Click="BtnJournalSave_Click"
+                                        ToolTip="Зберегти показані записи з подробицями у текстовий файл"/>
+                                <Button Content="Очистити" Style="{StaticResource DangerButton}" Padding="12,5" Margin="8,0,0,0" Click="BtnJournalClear_Click"/>
+                            </StackPanel>
+                            <WrapPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,2,16,2">
+                                    <TextBlock Text="Показати:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{StaticResource MutedBrush}"/>
+                                    <ComboBox x:Name="CmbJournalFilter" Width="230" Padding="6,5" SelectedIndex="0" SelectionChanged="JournalFilter_Changed">
+                                        <ComboBoxItem Content="Усі записи"/>
+                                        <ComboBoxItem Content="Помилки та попередження"/>
+                                        <ComboBoxItem Content="Лише помилки"/>
+                                    </ComboBox>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,2,16,2">
+                                    <TextBlock Text="Пошук:" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{StaticResource MutedBrush}"/>
+                                    <TextBox x:Name="TxtJournalSearch" Width="240" Padding="6,5" VerticalContentAlignment="Center"
+                                             BorderBrush="{StaticResource BorderBrush}" TextChanged="JournalFilter_Changed"
+                                             ToolTip="Шукає в тексті запису, розділі та подробицях (наприклад, назву файлу)"/>
+                                </StackPanel>
+                            </WrapPanel>
+                        </DockPanel>
+
+                        <DataGrid x:Name="GridJournal" Grid.Row="1" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
+                                  IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#EEF1F6"
+                                  BorderThickness="0" Background="White" RowBackground="White" SelectionMode="Extended" SelectionUnit="FullRow"
+                                  ColumnHeaderHeight="32" VerticalScrollBarVisibility="Auto" EnableRowVirtualization="True"
+                                  SelectionChanged="GridJournal_SelectionChanged">
+                            <DataGrid.CommandBindings>
+                                <CommandBinding Command="ApplicationCommands.Copy" Executed="GridJournal_Copy"/>
+                            </DataGrid.CommandBindings>
+                            <DataGrid.RowStyle>
+                                <Style TargetType="DataGridRow">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Level}" Value="Error">
+                                            <Setter Property="Background" Value="{StaticResource DangerSoftBrush}"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Level}" Value="Warning">
+                                            <Setter Property="Background" Value="{StaticResource WarningSoftBrush}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </DataGrid.RowStyle>
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Час" Binding="{Binding TimeText}" Width="150"/>
+                                <DataGridTemplateColumn Header="Тип" Width="100">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock x:Name="Lvl" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}">
+                                                <Run Text="{Binding Icon, Mode=OneWay}"/>  <Run Text="{Binding LevelText, Mode=OneWay}"/>
+                                            </TextBlock>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding Level}" Value="Error">
+                                                    <Setter TargetName="Lvl" Property="Foreground" Value="{StaticResource DangerBrush}"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Level}" Value="Warning">
+                                                    <Setter TargetName="Lvl" Property="Foreground" Value="{StaticResource WarningBrush}"/>
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="Розділ" Binding="{Binding Area}" Width="130"/>
+                                <DataGridTextColumn Header="Що сталося" Binding="{Binding Message}" Width="*">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="TextWrapping" Value="Wrap"/>
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <TextBlock x:Name="TxtJournalEmpty" Grid.Row="1" Style="{StaticResource Hint}" FontSize="14" Visibility="Collapsed"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Margin="20"/>
+                    </Grid>
+                </Border>
+
+                <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,14,0,0" Padding="14,12">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                            <Button x:Name="BtnJournalCopyOne" DockPanel.Dock="Right" Content="Копіювати цей запис" Style="{StaticResource LinkButton}"
+                                    Click="BtnJournalCopyOne_Click" Visibility="Hidden"/>
+                            <TextBlock Text="Подробиці" FontWeight="SemiBold"/>
+                        </DockPanel>
+                        <TextBox x:Name="TxtJournalDetails" Height="150" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0"
+                                 Background="#F7F9FC" Padding="8,6" FontFamily="Consolas" FontSize="12"
+                                 VerticalScrollBarVisibility="Auto" Text="Оберіть запис у списку, щоб побачити подробиці."/>
+                    </DockPanel>
+                </Border>
+            </Grid>
+
             <!-- ДОВІДКА -->
             <ScrollViewer x:Name="PageHelp" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-                <StackPanel Margin="28,24,28,24" MaxWidth="820" HorizontalAlignment="Left">
-                    <TextBlock Text="Довідка" Style="{StaticResource PageTitle}"/>
-                    <TextBlock Style="{StaticResource PageSubtitle}" Text="Відомості про програму, оновлення та порядок дій для щомісячного заповнення ТП ДСС."/>
+                <Grid Margin="28,24,28,24" MaxWidth="1700" HorizontalAlignment="Left">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="18"/>
+                        <ColumnDefinition Width="360"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.ColumnSpan="3">
+                        <TextBlock Text="Довідка" Style="{StaticResource PageTitle}"/>
+                        <TextBlock Style="{StaticResource PageSubtitle}" Text="Порядок дій для щомісячного заповнення ТП ДСС, відомості про програму та оновлення."/>
+                    </StackPanel>
 
-                    <!-- Про програму -->
-                    <Border Style="{StaticResource Card}" Padding="22">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <Image Source="assets/img/logo.png" Width="96" Height="96" VerticalAlignment="Top" Margin="0,0,22,0"
-                                   RenderOptions.BitmapScalingMode="HighQuality"/>
-                            <StackPanel Grid.Column="1">
-                                <TextBlock x:Name="TxtAboutProduct" Text="ТП ДСС: розбивка та склейка" FontSize="18" FontWeight="SemiBold"/>
-                                <Grid Margin="0,10,0,0">
+                    <!-- Ліва колонка: як працювати -->
+                    <StackPanel Grid.Row="1">
+                        <TextBlock Text="Щомісяця — чотири кроки" Style="{StaticResource SectionTitle}" FontSize="16" Margin="2,0,0,10"/>
+                        <UniformGrid Columns="4">
+                            <UniformGrid.Resources>
+                                <Style x:Key="StepCard" TargetType="Border" BasedOn="{StaticResource Card}">
+                                    <Setter Property="Padding" Value="14,12"/>
+                                </Style>
+                                <Style x:Key="StepNum" TargetType="Border">
+                                    <Setter Property="Width" Value="28"/>
+                                    <Setter Property="Height" Value="28"/>
+                                    <Setter Property="CornerRadius" Value="14"/>
+                                    <Setter Property="Background" Value="{StaticResource AccentSoftBrush}"/>
+                                    <Setter Property="HorizontalAlignment" Value="Left"/>
+                                    <Setter Property="Margin" Value="0,0,0,8"/>
+                                </Style>
+                            </UniformGrid.Resources>
+                            <Border Style="{StaticResource StepCard}" Margin="0,0,6,0">
+                                <StackPanel>
+                                    <Border Style="{StaticResource StepNum}"><TextBlock Text="1" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                                    <TextBlock Text="Розбивка" FontWeight="SemiBold"/>
+                                    <TextBlock Style="{StaticResource Hint}" Margin="0,2,0,0" Text="pl_srv.accdb → окремий файл для кожного управління"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource StepCard}" Margin="3,0">
+                                <StackPanel>
+                                    <Border Style="{StaticResource StepNum}"><TextBlock Text="2" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                                    <TextBlock Text="Розсилка" FontWeight="SemiBold"/>
+                                    <TextBlock Style="{StaticResource Hint}" Margin="0,2,0,0" Text="управління заповнюють свої файли й надсилають назад"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource StepCard}" Margin="3,0">
+                                <StackPanel>
+                                    <Border Style="{StaticResource StepNum}"><TextBlock Text="3" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                                    <TextBlock Text="Перевірка" FontWeight="SemiBold"/>
+                                    <TextBlock Style="{StaticResource Hint}" Margin="0,2,0,0" Text="що змінило управління — одразу, як файл надійшов"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource StepCard}" Margin="6,0,0,0">
+                                <StackPanel>
+                                    <Border Style="{StaticResource StepNum}"><TextBlock Text="4" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                                    <TextBlock Text="Склейка" FontWeight="SemiBold"/>
+                                    <TextBlock Style="{StaticResource Hint}" Margin="0,2,0,0" Text="усі файли → одна база з перевіркою результату"/>
+                                </StackPanel>
+                            </Border>
+                        </UniformGrid>
+
+                        <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                            <StackPanel>
+                                <TextBlock Text="1. Розбивка" Style="{StaticResource SectionTitle}"/>
+                                <TextBlock TextWrapping="Wrap" LineHeight="20">
+                                    Відкрийте розділ «Розбивка», оберіть вихідну базу <Run FontWeight="SemiBold">pl_srv.accdb</Run>, відмітьте управління та натисніть «Розбити на файли».
+                                    Для кожного управління буде створено файл <Run FontWeight="SemiBold">pl_srv_NN.accdb</Run>. Вихідний файл не змінюється —
+                                    <Run FontWeight="SemiBold">збережіть його без змін</Run>, він знадобиться для перевірки та склейки. Програма запам'ятовує його розташування.
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="2. Розсилка та заповнення" Style="{StaticResource SectionTitle}"/>
+                                <TextBlock TextWrapping="Wrap" LineHeight="20">
+                                    Надішліть кожному управлінню його файл разом із формою pl_user_monitoring.accdb. Управління перейменовує файл на
+                                    pl_srv.accdb, кладе його в папку D:\Monitoring TPDCC\ та заповнює через форму. Після заповнення файл надсилають назад
+                                    (можна в архіві zip / rar / 7z). Перейменовувати файл назад не обов'язково — програма визначає управління за вмістом.
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="3. Перевірка файлу" Style="{StaticResource SectionTitle}"/>
+                                <TextBlock TextWrapping="Wrap" LineHeight="20">
+                                    Щойно управління надіслало файл, відкрийте розділ «Перевірка файлу» і перетягніть файл (чи архів) у вікно.
+                                    Програма покаже, чи все гаразд з файлом, скільки рядків змінено, які поля та підрозділи заповнювали, і всі зміни
+                                    «було → стало» з пошуком і вивантаженням в Excel. Якщо щось не так — можна одразу попросити управління виправити файл,
+                                    не чекаючи склейки. Кнопка «Додати до склейки» переносить перевірений файл до списку склейки.
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="4. Склейка" Style="{StaticResource SectionTitle}"/>
+                                <TextBlock TextWrapping="Wrap" LineHeight="20">
+                                    Відкрийте розділ «Склейка», переконайтеся, що обрана саме та вихідна база, яку розбивали, і перетягніть у вікно
+                                    папку з отриманими файлами чи архівами. Програма перевірить кожен файл і покаже:
+                                </TextBlock>
+                                <TextBlock TextWrapping="Wrap" LineHeight="20" Margin="12,6,0,0">
+                                    <Run FontWeight="SemiBold" Foreground="#16A34A">OK</Run> — файл у порядку;<LineBreak/>
+                                    <Run FontWeight="SemiBold" Foreground="#B45309">Увага</Run> — є зауваження (наприклад, видалено колонку або змін не виявлено — можливо, надіслали незаповнений файл); такий файл теж буде склеєно;<LineBreak/>
+                                    <Run FontWeight="SemiBold" Foreground="#DC2626">Помилка</Run> — файл не підходить і буде пропущений;<LineBreak/>
+                                    <Run FontWeight="SemiBold" Foreground="#6B7280">Пропуск</Run> — файл вимкнено або він дублює новіший файл того ж управління.<LineBreak/>
+                                    Наведіть мишу на рядок, щоб побачити всі зауваження.
+                                </TextBlock>
+                                <TextBlock TextWrapping="Wrap" LineHeight="20" Margin="0,6,0,0">
+                                    Праворуч видно, які управління ще не надіслали файл. Кнопка «👁 Зміни» в рядку файлу показує, що змінило управління;
+                                    «Зміни в Excel…» вивантажує зміни всіх файлів у книгу Excel. Натисніть «Склеїти» та оберіть, куди зберегти результат.
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="Управління надіслало виправлений файл після склейки" Style="{StaticResource SectionTitle}"/>
+                                <TextBlock TextWrapping="Wrap" LineHeight="20">
+                                    Якщо програму не закривали — просто перетягніть виправлений файл у список: старий файл того ж управління буде
+                                    пропущено автоматично (або правою кнопкою по старому файлу — «Замінити на виправлений файл…»). Якщо програму вже
+                                    закривали — у порожньому списку натисніть «Відкрити файли останньої склейки», а потім додайте виправлений файл.
+                                    Натисніть «Склеїти»: програма запропонує замінити попередню склеєну базу. Попередня база замінюється лише після
+                                    успішної склейки, тож якщо щось піде не так, вона залишиться без змін.
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="Як працює склейка" Style="{StaticResource SectionTitle}"/>
+                                <TextBlock TextWrapping="Wrap" LineHeight="20">
+                                    Результат — це копія вихідної бази, у якій рядки кожного управління оновлено значеннями з його файлу
+                                    (за полем «Ідентифікатор»), включно з багатозначним полем «Місяць відображення». Тому структура таблиць, довідники,
+                                    запити та порядок рядків залишаються такими, як до розбивки, а рядки управлінь, які не надіслали файл, не губляться.
+                                    Після склейки програма автоматично звіряє результат і зберігає поруч звіт <Run FontWeight="SemiBold">…_звіт.txt</Run>.
+                                </TextBlock>
+                                <TextBlock TextWrapping="Wrap" LineHeight="20" Margin="0,6,0,0">
+                                    <Run FontWeight="SemiBold">Захист від випадкових правок.</Run> Управління заповнюють лише «Контроль виконання», «Примітки»,
+                                    «Відповідальна особа» та «Місяць відображення», тож у склеєну базу переносяться лише ці поля. Якщо управління випадково
+                                    змінило інше поле (наприклад, «Найменування ПС»), файл позначається «Увага», а в перегляді змін такі рядки виділено —
+                                    значення залишиться з вихідної бази. Захист можна вимкнути галочкою внизу сторінки «Склейка».
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Права колонка: про програму, оновлення, що нового -->
+                    <StackPanel Grid.Row="1" Grid.Column="2">
+                        <Border Style="{StaticResource Card}" Padding="20">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Image Source="assets/img/logo.png" Width="60" Height="60" Margin="0,0,14,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="TxtAboutProduct" Text="ТП ДСС: розбивка та склейка" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                        <TextBlock Style="{StaticResource Hint}" Margin="0,2,0,0">
+                                            <Run Text="версія"/> <Run x:Name="TxtAboutVersion" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </DockPanel>
+                                <Grid Margin="0,14,0,0">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="110"/>
+                                        <ColumnDefinition Width="92"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto"/>
                                         <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
-                                    <TextBlock Text="Версія" Foreground="{StaticResource MutedBrush}" Margin="0,2"/>
-                                    <TextBlock x:Name="TxtAboutVersion" Grid.Column="1" FontWeight="SemiBold" Margin="0,2"/>
-                                    <TextBlock Grid.Row="1" Text="Розробник" Foreground="{StaticResource MutedBrush}" Margin="0,2"/>
-                                    <TextBlock x:Name="TxtAboutDeveloper" Grid.Row="1" Grid.Column="1" FontWeight="SemiBold" Margin="0,2"/>
-                                    <TextBlock Grid.Row="2" Text="Організація" Foreground="{StaticResource MutedBrush}" Margin="0,2"/>
-                                    <TextBlock x:Name="TxtAboutOrg" Grid.Row="2" Grid.Column="1" Margin="0,2"/>
+                                    <TextBlock Text="Розробник" Foreground="{StaticResource MutedBrush}" Margin="0,2"/>
+                                    <TextBlock x:Name="TxtAboutDeveloper" Grid.Column="1" FontWeight="SemiBold" Margin="0,2" TextWrapping="Wrap"/>
+                                    <TextBlock Grid.Row="1" Text="Організація" Foreground="{StaticResource MutedBrush}" Margin="0,2"/>
+                                    <TextBlock x:Name="TxtAboutOrg" Grid.Row="1" Grid.Column="1" Margin="0,2" TextWrapping="Wrap"/>
                                 </Grid>
-
-                                <Border Background="#F7F9FC" CornerRadius="8" Padding="14,12" Margin="0,16,0,0">
-                                    <StackPanel>
-                                        <DockPanel>
-                                            <Button x:Name="BtnCheckUpdates" DockPanel.Dock="Right" Content="Перевірити оновлення" Click="BtnCheckUpdates_Click"/>
-                                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-                                                <TextBlock Text="Оновлення" FontWeight="SemiBold"/>
-                                                <TextBlock x:Name="TxtUpdateStatus" Style="{StaticResource Hint}" Text="Ще не перевірялось"/>
-                                            </StackPanel>
-                                        </DockPanel>
-                                        <CheckBox x:Name="ChkAutoUpdate" Margin="0,10,0,0" Click="ChkAutoUpdate_Click"
-                                                  Content="Під час запуску перевіряти та автоматично встановлювати нову версію"/>
-                                    </StackPanel>
-                                </Border>
                             </StackPanel>
-                        </Grid>
-                    </Border>
+                        </Border>
 
-                    <TextBlock Text="Як працювати" Style="{StaticResource SectionTitle}" FontSize="16" Margin="2,22,0,10"/>
+                        <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="Оновлення" Style="{StaticResource SectionTitle}" Margin="0,0,0,2"/>
+                                <TextBlock x:Name="TxtUpdateStatus" Style="{StaticResource Hint}" Text="Ще не перевірялось"/>
+                                <Button x:Name="BtnCheckUpdates" Content="Перевірити оновлення" HorizontalAlignment="Left" Margin="0,10,0,0" Click="BtnCheckUpdates_Click"/>
+                                <CheckBox x:Name="ChkAutoUpdate" Margin="0,12,0,0" Click="ChkAutoUpdate_Click">
+                                    <TextBlock TextWrapping="Wrap" Text="Під час запуску перевіряти, чи є нова версія, і пропонувати оновитися"/>
+                                </CheckBox>
+                            </StackPanel>
+                        </Border>
 
-                    <Border Style="{StaticResource Card}">
-                        <StackPanel>
-                            <TextBlock Text="1. Розбивка" Style="{StaticResource SectionTitle}"/>
-                            <TextBlock TextWrapping="Wrap" LineHeight="20">
-                                Відкрийте розділ «Розбивка», оберіть вихідну базу <Run FontWeight="SemiBold">pl_srv.accdb</Run>, відмітьте управління та натисніть «Розбити на файли».
-                                Для кожного управління буде створено файл <Run FontWeight="SemiBold">pl_srv_NN.accdb</Run>. Вихідний файл не змінюється —
-                                <Run FontWeight="SemiBold">збережіть його без змін</Run>, він знадобиться для склейки. Програма запам'ятовує його розташування.
-                            </TextBlock>
-                        </StackPanel>
-                    </Border>
+                        <Border x:Name="WhatsNewCard" Style="{StaticResource Card}" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock x:Name="TxtWhatsNewTitle" Text="Що нового" Style="{StaticResource SectionTitle}"/>
+                                <TextBlock x:Name="TxtWhatsNew" TextWrapping="Wrap" LineHeight="19" FontSize="12"/>
+                            </StackPanel>
+                        </Border>
 
-                    <Border Style="{StaticResource Card}" Margin="0,12,0,0">
-                        <StackPanel>
-                            <TextBlock Text="2. Розсилка та заповнення" Style="{StaticResource SectionTitle}"/>
-                            <TextBlock TextWrapping="Wrap" LineHeight="20">
-                                Надішліть кожному управлінню його файл разом із формою pl_user_monitoring.accdb. Управління перейменовує файл на
-                                pl_srv.accdb, кладе його в папку D:\Monitoring TPDCC\ та заповнює через форму. Після заповнення файл надсилають назад
-                                (можна в архіві zip / rar / 7z). Перейменовувати файл назад не обов'язково — програма визначає управління за вмістом.
-                            </TextBlock>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource Card}" Margin="0,12,0,0">
-                        <StackPanel>
-                            <TextBlock Text="3. Склейка" Style="{StaticResource SectionTitle}"/>
-                            <TextBlock TextWrapping="Wrap" LineHeight="20">
-                                Відкрийте розділ «Склейка», переконайтеся, що обрана саме та вихідна база, яку розбивали, і перетягніть у вікно
-                                папку з отриманими файлами чи архівами. Програма перевірить кожен файл і покаже:
-                            </TextBlock>
-                            <TextBlock TextWrapping="Wrap" LineHeight="20" Margin="12,6,0,0">
-                                <Run FontWeight="SemiBold" Foreground="#16A34A">OK</Run> — файл у порядку;<LineBreak/>
-                                <Run FontWeight="SemiBold" Foreground="#B45309">Увага</Run> — є зауваження (наприклад, видалено колонку або змін не виявлено — можливо, надіслали незаповнений файл); такий файл теж буде склеєно;<LineBreak/>
-                                <Run FontWeight="SemiBold" Foreground="#DC2626">Помилка</Run> — файл не підходить і буде пропущений;<LineBreak/>
-                                <Run FontWeight="SemiBold" Foreground="#6B7280">Пропуск</Run> — файл вимкнено або він дублює новіший файл того ж управління.<LineBreak/>
-                                Наведіть мишу на рядок, щоб побачити всі зауваження.
-                            </TextBlock>
-                            <TextBlock TextWrapping="Wrap" LineHeight="20" Margin="0,6,0,0">
-                                Праворуч видно, які управління ще не надіслали файл. Натисніть «Склеїти» та оберіть, куди зберегти результат.
-                            </TextBlock>
-                            <TextBlock TextWrapping="Wrap" LineHeight="20" Margin="0,6,0,0">
-                                <Run FontWeight="SemiBold">Перевірка змін.</Run> Двічі клацніть по файлу у списку (або правою кнопкою — «Переглянути зміни»),
-                                щоб побачити, що саме змінило управління: «було → стало» по кожному рядку, з пошуком і фільтром за полем.
-                                Кнопка «Зміни в Excel…» вивантажує зміни всіх файлів у книгу Excel для керівництва чи контролю.
-                            </TextBlock>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource Card}" Margin="0,12,0,0">
-                        <StackPanel>
-                            <TextBlock Text="Управління надіслало виправлений файл після склейки" Style="{StaticResource SectionTitle}"/>
-                            <TextBlock TextWrapping="Wrap" LineHeight="20">
-                                Якщо програму не закривали — просто перетягніть виправлений файл у список: старий файл того ж управління буде
-                                пропущено автоматично (або правою кнопкою по старому файлу — «Замінити на виправлений файл…»). Якщо програму вже
-                                закривали — у порожньому списку натисніть «Відкрити файли останньої склейки», а потім додайте виправлений файл.
-                                Натисніть «Склеїти»: програма запропонує замінити попередню склеєну базу. Попередня база замінюється лише після
-                                успішної склейки, тож якщо щось піде не так, вона залишиться без змін.
-                            </TextBlock>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource Card}" Margin="0,12,0,0">
-                        <StackPanel>
-                            <TextBlock Text="Як працює склейка" Style="{StaticResource SectionTitle}"/>
-                            <TextBlock TextWrapping="Wrap" LineHeight="20">
-                                Результат — це копія вихідної бази, у якій рядки кожного управління оновлено значеннями з його файлу
-                                (за полем «Ідентифікатор»), включно з багатозначним полем «Місяць відображення». Тому структура таблиць, довідники,
-                                запити та порядок рядків залишаються такими, як до розбивки, а рядки управлінь, які не надіслали файл, не губляться.
-                                Після склейки програма автоматично звіряє результат і зберігає поруч звіт <Run FontWeight="SemiBold">…_звіт.txt</Run>.
-                            </TextBlock>
-                            <TextBlock TextWrapping="Wrap" LineHeight="20" Margin="0,6,0,0">
-                                <Run FontWeight="SemiBold">Захист від випадкових правок.</Run> Управління заповнюють лише «Контроль виконання», «Примітки»,
-                                «Відповідальна особа» та «Місяць відображення», тож у склеєну базу переносяться лише ці поля. Якщо управління випадково
-                                змінило інше поле (наприклад, «Найменування ПС»), файл позначається «Увага», а в перегляді змін такі рядки виділено —
-                                значення залишиться з вихідної бази. Захист можна вимкнути галочкою внизу сторінки «Склейка».
-                            </TextBlock>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
+                        <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="Стан" Style="{StaticResource SectionTitle}"/>
+                                <DockPanel Margin="0,0,0,6">
+                                    <TextBlock x:Name="TxtDaoMark" DockPanel.Dock="Left" Width="20" FontWeight="Bold"/>
+                                    <TextBlock x:Name="TxtDaoState" TextWrapping="Wrap" FontSize="12"/>
+                                </DockPanel>
+                                <DockPanel>
+                                    <TextBlock x:Name="TxtHelpOriginalMark" DockPanel.Dock="Left" Width="20" FontWeight="Bold"/>
+                                    <TextBlock x:Name="TxtHelpOriginal" TextWrapping="Wrap" FontSize="12"/>
+                                </DockPanel>
+                                <StackPanel Margin="0,12,0,0">
+                                    <Button Content="Журнал подій і помилок" Style="{StaticResource LinkButton}" HorizontalAlignment="Left"
+                                            Margin="0,0,0,6" Click="BtnOpenJournal_Click"
+                                            ToolTip="Якщо щось пішло не так — там є подробиці, які можна скопіювати й надіслати розробнику"/>
+                                    <Button x:Name="BtnOpenLastResult" Content="Папка останньої склейки" Style="{StaticResource LinkButton}" HorizontalAlignment="Left"
+                                            Margin="0,0,0,6" Click="BtnOpenLastResult_Click"/>
+                                    <Button Content="Папка налаштувань програми" Style="{StaticResource LinkButton}" HorizontalAlignment="Left"
+                                            Click="BtnOpenSettingsFolder_Click" ToolTip="Там лежить settings.json (адреса оновлень, останні шляхи)"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
             </ScrollViewer>
 
             <!-- РЯДОК СТАНУ -->

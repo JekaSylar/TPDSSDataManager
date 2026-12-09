@@ -53,5 +53,7 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilen
 Filename: "{sys}\ie4uinit.exe"; Parameters: "-show"; Flags: runhidden waituntilterminated skipifdoesntexist
 ; Звичайне встановлення: галочка «Запустити програму» в кінці
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
-; Оновлення з програми (тихий режим): одразу запускаємо нову версію
-Filename: "{app}\{#MyAppExeName}"; Flags: nowait; Check: WizardSilent
+; Оновлення з програми (тихий режим): одразу запускаємо нову версію.
+; runasoriginaluser — від імені звичайного користувача, а не адміністратора: інакше в програму
+; не вдасться перетягнути файли з Провідника
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait runasoriginaluser; Check: WizardSilent

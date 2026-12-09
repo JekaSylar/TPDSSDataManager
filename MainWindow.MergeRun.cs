@@ -89,6 +89,15 @@ namespace TPDSSDataManager
                 _settings.LastMergeTime = DateTime.Now;
                 _settings.Save();
                 string time = $"{(int)m.Duration.TotalMinutes}:{m.Duration.Seconds:00}";
+                string details = $"Вихідна база: {_originalPath}\nРезультат: {m.ResultPath}\nЗвіт: {m.ReportPath}\n" +
+                                 $"Оновлено рядків: {m.UpdatedRows}, нових: {m.NewRows}, багатозначних змін: {m.ComplexEdits}, " +
+                                 $"не перенесено «чужих» правок: {m.SkippedForeignEdits}, захист: {(m.OnlyEditableFields ? "увімкнено" : "вимкнено")}\n" +
+                                 $"Файли ({included.Count}):\n" + string.Join("\n", included.Select(p => "  " + p.DisplayName + " — " + p.Units));
+                if (m.Verified)
+                    AppLog.Info("Склейка", $"Склеєно {included.Count} файлів → {Path.GetFileName(m.ResultPath)} за {time}: оновлено {m.UpdatedRows} рядків" +
+                                           (m.NewRows > 0 ? $", додано {m.NewRows}" : "") + ", перевірка пройдена", details);
+                else
+                    AppLog.Error("Склейка", $"Склейка {Path.GetFileName(m.ResultPath)}: перевірка знайшла розбіжностей {m.Mismatches} — дивіться звіт", details);
                 if (m.Verified)
                 {
                     TxtMergeSummary.Text = $"✓ Склейку завершено за {time}. Перевірка пройдена: оновлено {m.UpdatedRows} рядків" +
@@ -107,6 +116,7 @@ namespace TPDSSDataManager
             }
             catch (OperationCanceledException)
             {
+                AppLog.Warn("Склейка", "Склейку скасовано користувачем, незавершений файл видалено", dlg.FileName);
                 EndOperation("Склейку скасовано, незавершений файл видалено");
             }
             catch (Exception ex)

@@ -98,9 +98,20 @@ namespace TPDSSDataManager.Services
                 fileName = $"TPDSSDataManagerSetup_{manifest.Version}.exe";
             string target = Path.Combine(dir, fileName);
 
-            using (var response = await Http.GetAsync(fileUri, HttpCompletionOption.ResponseHeadersRead, ct))
+            HttpResponseMessage response;
+            try
             {
-                response.EnsureSuccessStatusCode();
+                response = await Http.GetAsync(fileUri, HttpCompletionOption.ResponseHeadersRead, ct);
+            }
+            catch (HttpRequestException ex)
+            {
+                throw new UpdateUnavailableException("сервер оновлень недоступний", ex);
+            }
+            using (response)
+            {
+                if (!response.IsSuccessStatusCode)
+                    throw new UpdateUnavailableException(
+                        $"на сервері немає файлу {Path.GetFileName(fileUri.LocalPath)} (код {(int)response.StatusCode})");
                 long? total = response.Content.Headers.ContentLength;
                 await using var src = await response.Content.ReadAsStreamAsync(ct);
                 await using var dst = File.Create(target);

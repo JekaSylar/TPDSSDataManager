@@ -14,6 +14,7 @@ namespace TPDSSDataManager
             if (e.Args.Any(a => a.Equals(SelfTest.Switch, StringComparison.OrdinalIgnoreCase)))
             {
                 ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                AppLog.Enabled = false;
                 Shutdown(await SelfTest.RunAsync(e.Args));
                 return;
             }
@@ -25,7 +26,9 @@ namespace TPDSSDataManager
 
         private void OnUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
         {
-            MessageBox.Show("Непередбачена помилка: " + e.Exception.Message, "Помилка", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppLog.Error("Програма", "Непередбачена помилка: " + e.Exception.Message, e.Exception);
+            MessageBox.Show("Непередбачена помилка: " + e.Exception.Message + "\n\nПодробиці збережено в розділі «Журнал».",
+                "Помилка", MessageBoxButton.OK, MessageBoxImage.Error);
             e.Handled = true;
         }
 

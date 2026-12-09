@@ -10,7 +10,7 @@
   Програми користувачів під час запуску побачать нову версію та запропонують оновитися.
 
 .PARAMETER Notes
-  Короткий опис змін — показується користувачу у вікні оновлення.
+  Короткий опис змін — показується користувачу у вікні оновлення. Якщо не вказано, береться з assets\whatsnew.txt.
 
 .PARAMETER Mandatory
   Обов'язкове оновлення (користувач не зможе відмовитися).
@@ -26,6 +26,11 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+# Без -Notes беремо той самий текст «Що нового», який програма показує після оновлення
+if (-not $Notes) {
+    $whatsNew = Join-Path $root "assets\whatsnew.txt"
+    if (Test-Path $whatsNew) { $Notes = [IO.File]::ReadAllText($whatsNew, [Text.Encoding]::UTF8).Trim() }
+}
 $csproj = Join-Path $root "TPDSSDataManager.csproj"
 $version = ([xml](Get-Content $csproj -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
 if (-not $version) { throw "Не знайдено <Version> у $csproj" }

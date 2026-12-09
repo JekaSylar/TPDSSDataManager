@@ -109,10 +109,14 @@ namespace TPDSSDataManager
                 _lastSplitDir = outputDir;
                 TxtSplitResult.Text = $"Створено файлів: {created.Count}. Вихідну базу збережіть без змін — вона потрібна для склейки.";
                 SplitResultPanel.Visibility = Visibility.Visible;
+                AppLog.Info("Розбивка", $"Створено {created.Count} файлів з {Path.GetFileName(_sourcePath)} за {Duration(_operationTimer.Elapsed)}",
+                    $"Вихідна база: {_sourcePath}\nПапка: {outputDir}\nСтиснення: {(ChkCompact.IsChecked == true ? "так" : "ні")}, zip: {(ChkZip.IsChecked == true ? "так" : "ні")}\n" +
+                    "Файли:\n" + string.Join("\n", tasks.Select(t => $"  {t.FileName} — {t.SspName}" + (t.SpName != null ? $" / {t.SpName}" : ""))));
                 EndOperation($"✓ Розбивку завершено: {created.Count} файлів");
             }
             catch (OperationCanceledException)
             {
+                AppLog.Warn("Розбивка", "Розбивку скасовано користувачем", $"Папка: {outputDir}");
                 EndOperation("Розбивку скасовано");
             }
             catch (Exception ex)

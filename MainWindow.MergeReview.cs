@@ -95,6 +95,7 @@ namespace TPDSSDataManager
             {
                 var review = await _mergeService.ReviewAsync(_originalPath, included, CancellationToken.None);
                 await Task.Run(() => ReviewExport.Save(dlg.FileName, review, includeSummary: true));
+                AppLog.Info("Excel", $"Зміни {included.Count} файлів ({review.Changes.Count}) збережено в {Path.GetFileName(dlg.FileName)}", dlg.FileName);
                 EndOperation($"✓ Збережено {Path.GetFileName(dlg.FileName)}: змін {review.Changes.Count}");
                 Process.Start(new ProcessStartInfo(dlg.FileName) { UseShellExecute = true });
             }

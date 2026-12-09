@@ -1,96 +1,24 @@
-using System.ComponentModel;
 using System.Windows;
-using System.Windows.Data;
-using Microsoft.Win32;
 using TPDSSDataManager.Services;
 
 namespace TPDSSDataManager
 {
-    /// <summary>Перегляд змін «було → стало» та незаповнених рядків одного файлу управління.</summary>
+    /// <summary>Перегляд змін «було → стало» одного файлу управління (зі сторінки «Склейка»).</summary>
     public partial class ChangesWindow : Window
     {
-        private const string AllFields = "(усі поля)";
-
-        private readonly ReviewResult _review;
-        private readonly string _exportName;
-        private readonly ICollectionView _changesView;
-
-        public string? InitialDirectory { get; set; }
+        public string? InitialDirectory
+        {
+            get => Changes.InitialDirectory;
+            set => Changes.InitialDirectory = value;
+        }
 
         public ChangesWindow(ReviewResult review, string title, string subtitle, string exportName)
         {
             InitializeComponent();
-            _review = review;
-            _exportName = exportName;
             Title = title;
             TxtTitle.Text = title;
             TxtSubtitle.Text = subtitle;
-
-            _changesView = CollectionViewSource.GetDefaultView(review.Changes);
-            _changesView.Filter = FilterChange;
-            GridChanges.ItemsSource = _changesView;
-
-            var fields = review.Changes.Select(c => c.FieldText).Distinct()
-                .OrderBy(f => f, StringComparer.CurrentCulture).ToList();
-            CmbField.ItemsSource = new[] { AllFields }.Concat(fields).ToList();
-            CmbField.SelectedIndex = 0;
-            BtnExport.IsEnabled = review.Changes.Count > 0;
-            int foreign = review.Changes.Count(c => c.IsForeign);
-            ChkOnlyForeign.Visibility = foreign > 0 ? Visibility.Visible : Visibility.Collapsed;
-            ChkOnlyForeign.Content = $"Лише «чужі» поля ({foreign})";
-            UpdateCount();
-        }
-
-        private bool FilterChange(object o)
-        {
-            if (o is not ChangeRecord c) return false;
-            if (ChkHideTech.IsChecked == true && Dao.ServiceFields.Contains(c.Field)) return false;
-            if (ChkOnlyForeign.IsChecked == true && !c.IsForeign) return false;
-            if (CmbField.SelectedItem is string f && f != AllFields && c.FieldText != f) return false;
-            string q = TxtSearch.Text.Trim();
-            if (q.Length == 0) return true;
-            return c.Id.ToString() == q
-                   || c.Name.Contains(q, StringComparison.CurrentCultureIgnoreCase)
-                   || c.Sp.Contains(q, StringComparison.CurrentCultureIgnoreCase)
-                   || c.Old.Contains(q, StringComparison.CurrentCultureIgnoreCase)
-                   || c.New.Contains(q, StringComparison.CurrentCultureIgnoreCase);
-        }
-
-        private void Filter_Changed(object sender, RoutedEventArgs e)
-        {
-            if (_changesView == null) return;
-            _changesView.Refresh();
-            UpdateCount();
-        }
-
-        private void UpdateCount()
-        {
-            int shown = _changesView.Cast<object>().Count();
-            int rows = _changesView.Cast<ChangeRecord>().Select(c => (c.Table, c.Id)).Distinct().Count();
-            TxtChangesCount.Text = _review.Changes.Count == 0 ? "змін немає"
-                : shown == _review.Changes.Count ? $"{shown} змін у {rows} рядках"
-                : $"показано {shown} з {_review.Changes.Count} змін ({rows} рядків)";
-        }
-
-        private void BtnExport_Click(object sender, RoutedEventArgs e)
-        {
-            var dlg = new SaveFileDialog
-            {
-                Filter = "Книга Excel (*.xlsx)|*.xlsx",
-                FileName = _exportName,
-                Title = "Куди зберегти?"
-            };
-            if (InitialDirectory != null && Directory.Exists(InitialDirectory)) dlg.InitialDirectory = InitialDirectory;
-            if (dlg.ShowDialog(this) != true) return;
-            try
-            {
-                ReviewExport.Save(dlg.FileName, _review, includeSummary: false);
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dlg.FileName) { UseShellExecute = true });
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ex.Message, "Не вдалося зберегти", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+            Changes.Show(review, exportName);
         }
 
         private void BtnClose_Click(object sender, RoutedEventArgs e) => Close();
